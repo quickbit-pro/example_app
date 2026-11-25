@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import 'exchange_onboarding_panel.dart';
 import 'exchange_deposit_history.dart';
 import 'exchange_flow_dialog.dart';
@@ -363,7 +364,7 @@ class _ReadyExchangePanel extends ConsumerWidget {
                   ?.copyWith(fontWeight: FontWeight.w700)),
           if (overview.accountName.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text(overview.accountName,
+            Text(exchangeProviderDisplayText(overview.accountName),
                 style: Theme.of(context).textTheme.bodyMedium)
           ],
         ])),
@@ -770,7 +771,7 @@ Future<void> _showCryptoToEqualsDialog(
                           if (dialogContext.mounted) {
                             Navigator.pop(dialogContext);
                             ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(content: Text(result.message)),
+                              SnackBar(content: Text(exchangeProviderDisplayText(result.message))),
                             );
                           }
                         } catch (error) {

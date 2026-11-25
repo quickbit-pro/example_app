@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import 'exchange_fees_and_limits.dart';
 export 'exchange_fees_and_limits.dart';
 
@@ -183,8 +184,9 @@ class BoomFiTransfer {
         fiatCurrency: _text(_value(json, 'fiatCurrency', 'FiatCurrency')),
         quoteDecisionStatus:
             _text(_value(json, 'quoteDecisionStatus', 'QuoteDecisionStatus')),
-        completionMessage:
+        completionMessage: exchangeProviderDisplayText(
             _text(_value(json, 'completionMessage', 'CompletionMessage')),
+        ),
       );
 
   final int id;

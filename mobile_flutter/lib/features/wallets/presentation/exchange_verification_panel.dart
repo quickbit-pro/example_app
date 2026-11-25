@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import 'package:mobile_flutter/core/l10n/app_localizations.dart';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -233,7 +234,7 @@ class _ExchangeVerificationPanelState
                                     }[status] ??
                                     'Checking verification status.')),
                         if (exchangeText(provider, 'reason').isNotEmpty)
-                          Text(exchangeText(provider, 'reason')),
+                          Text(exchangeProviderDisplayText(exchangeText(provider, 'reason'))),
                         if (url != null &&
                             exchangeSafeUrl(url) != null &&
                             !submitted &&

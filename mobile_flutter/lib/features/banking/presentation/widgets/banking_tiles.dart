@@ -285,7 +285,7 @@ class _AccountTileState extends State<AccountTile> {
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
           if (account.provider.trim().isNotEmpty)
-            _DetailRow(label: context.tr('Provider'), value: account.provider),
+            _DetailRow(label: context.tr('Provider'), value: exchangeProviderDisplayText(account.provider)),
           if (account.status.trim().isNotEmpty)
             _DetailRow(label: context.tr('Status'), value: account.status),
           if (account.id.trim().isNotEmpty)
@@ -326,7 +326,7 @@ List<Widget> _accountDetailLines(
 ) {
   return <Widget>[
     if (account.provider.trim().isNotEmpty)
-      _ExampleDetailLine(label: 'Provider', value: account.provider.trim()),
+      _ExampleDetailLine(label: 'Provider', value: exchangeProviderDisplayText(account.provider.trim())),
     if (account.status.trim().isNotEmpty)
       _ExampleDetailLine(label: 'Status', value: friendlyStatus(account.status)),
     if (account.id.trim().isNotEmpty)
@@ -618,7 +618,7 @@ String _accountSubtitle(AccountBalance account) {
   final reference = primaryBank?.displayReference ??
       (account.iban.trim().isNotEmpty ? account.iban : account.accountNumber);
   final parts = [
-    if (account.provider.trim().isNotEmpty) account.provider.trim(),
+    if (account.provider.trim().isNotEmpty) exchangeProviderDisplayText(account.provider.trim()),
     if (reference.trim().isNotEmpty) reference.trim(),
   ];
 

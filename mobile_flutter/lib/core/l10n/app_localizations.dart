@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import 'dart:convert';
 
 import 'message_format.dart';
@@ -41,7 +42,7 @@ class AppLocalizations {
       const AppLocalizations(Locale('en'), {});
 
   String translate(String key, [Map<String, Object?> values = const {}]) {
-    return formatAppMessage(messages[key] ?? key, values);
+    return formatAppMessage(exchangeProviderDisplayText(messages[key] ?? key), values);
   }
 }
 

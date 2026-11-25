@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 class CryptoWithdrawalBalance {
   const CryptoWithdrawalBalance({
     required this.totalAvailableUsdt,
@@ -76,7 +77,7 @@ class CryptoWithdrawalQuote {
               .map(CryptoWithdrawalFee.fromJson)
               .toList()
           : const [],
-      message: _text(root, const ['message', 'Message']),
+      message: exchangeProviderDisplayText(_text(root, const ['message', 'Message'])),
     );
   }
 
@@ -112,7 +113,7 @@ class CryptoWithdrawalResult {
       verificationToken:
           _text(data, const ['verificationToken', 'VerificationToken']),
       status: _text(data, const ['status', 'Status']),
-      message: _text(data, const ['message', 'Message']),
+      message: exchangeProviderDisplayText(_text(data, const ['message', 'Message'])),
       transactionId: _text(data, const ['transactionId', 'TransactionId']),
       otpExpiresAt: _dateTime(
         data['otpExpiresAt'] ?? data['OtpExpiresAt'] ?? data['expiresAt'],
@@ -148,7 +149,7 @@ class CryptoWithdrawalOtpResend {
     final data = _payload(json);
     return CryptoWithdrawalOtpResend(
       success: _boolean(data, const ['success', 'Success']),
-      message: _text(data, const ['message', 'Message']),
+      message: exchangeProviderDisplayText(_text(data, const ['message', 'Message'])),
       expiresAt: _dateTime(data['expiresAt'] ?? data['ExpiresAt']),
     );
   }

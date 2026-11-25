@@ -2,10 +2,24 @@ import 'package:mobile_flutter/features/transactions/domain/transaction_identity
 import 'package:dio/dio.dart';
 import 'package:mobile_flutter/core/widgets/app_states.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_flutter/features/wallets/domain/exchange_models.dart';
 import 'package:mobile_flutter/core/models/banking_models.dart';
 import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 
 void main() {
+  test('saved payout messages display ZBX in exchange history', () {
+    for (final key in ['completionMessage', 'CompletionMessage']) {
+      final transfer = BoomFiTransfer.fromJson({
+        key: 'BoomFi confirmed that the destination payout completed.',
+        'boomFiOrderId': 'BoomFi-123',
+      });
+      expect(transfer.completionMessage,
+          'ZBX confirmed that the destination payout completed.');
+      expect(transfer.detail('boomFiOrderId'), 'BoomFi-123');
+    }
+  });
+
+
   test('legacy provider metadata uses ZBX on receipts', () {
     for (final name in ['BoomFi', 'BoomFI', 'boomfi', 'Boom Fi']) {
       expect(transactionMetadataDisplayValue('provider', name), 'ZBX');

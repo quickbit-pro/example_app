@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import '../../../core/widgets/app_states.dart';
 import '../../../brands/example/example.dart';
 import 'dart:async';
@@ -565,7 +566,7 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
         }
         throw StateError(exchangeText(result, 'message').isEmpty
             ? 'The transfer was not completed. Check its status before trying again.'
-            : exchangeText(result, 'message'));
+            : exchangeProviderDisplayText(exchangeText(result, 'message')));
       }
       final url = exchangeActionUrl(result);
       if (url != null) {
@@ -579,7 +580,7 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(exchangeText(result, 'message').isEmpty
               ? context.tr('Exchange request submitted')
-              : exchangeText(result, 'message'))));
+              : exchangeProviderDisplayText(exchangeText(result, 'message')))));
     } catch (e) {
       if (mounted) {
         setState(() {

@@ -1,3 +1,4 @@
+import 'package:mobile_flutter/core/formatters/transaction_display.dart';
 import 'package:mobile_flutter/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,7 +104,7 @@ Future<void> showExchangeTransferDecision(BuildContext context, WidgetRef ref,
                                       Navigator.pop(dialog);
                                       ScaffoldMessenger.of(dialog).showSnackBar(
                                           SnackBar(
-                                              content: Text(result.message)));
+                                              content: Text(exchangeProviderDisplayText(result.message))));
                                     }
                                   } catch (e) {
                                     if (dialog.mounted) {
