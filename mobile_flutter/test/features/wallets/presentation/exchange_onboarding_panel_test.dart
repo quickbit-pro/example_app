@@ -12,13 +12,18 @@ void main() {
       {required Map<String, dynamic> progress,
       bool selected = true,
       bool fail = false,
+      int? failStatus,
       Map<String, dynamic> verification = const {},
       required List<RequestOptions> requests}) async {
     final dio = Dio();
     dio.interceptors.add(InterceptorsWrapper(onRequest: (r, h) {
       requests.add(r);
       if (fail) {
-        h.reject(DioException(requestOptions: r));
+        h.reject(DioException(
+            requestOptions: r,
+            response: failStatus == null
+                ? null
+                : Response(requestOptions: r, statusCode: failStatus)));
       } else {
         h.resolve(Response(
             requestOptions: r,
@@ -118,6 +123,15 @@ void main() {
     await mount(tester, progress: {}, selected: false, requests: requests);
     expect(find.text('Existing provider verification'), findsOneWidget);
     expect(requests.length, 1);
+  });
+  testWidgets('rate-limited status check says to wait instead of a generic error',
+      (tester) async {
+    await mount(tester,
+        progress: {}, fail: true, failStatus: 429, requests: []);
+    expect(find.text('Too many requests. Please wait a moment and try again.'),
+        findsOneWidget);
+    expect(find.text('Could not check your Exchange application.'), findsNothing);
+    expect(find.text('Existing provider verification'), findsNothing);
   });
   testWidgets(
       'failed unified status does not fall back to duplicate activation',

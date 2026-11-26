@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:mobile_flutter/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +35,19 @@ final unifiedExchangeProgressProvider =
   });
 });
 
+/// Says why the status check failed when the server told us; the generic
+/// text is kept for everything else.
+String exchangeProgressErrorMessage(Object error) {
+  final status = error is DioException ? error.response?.statusCode : null;
+  if (status == 429) {
+    return 'Too many requests. Please wait a moment and try again.';
+  }
+  if (status == 404 || status == 502 || status == 503) {
+    return 'Verification is temporarily unavailable. Please try again shortly.';
+  }
+  return 'Could not check your Exchange application.';
+}
+
 class ExchangeOnboardingPanel extends ConsumerWidget {
   const ExchangeOnboardingPanel({required this.legacy, super.key});
   final Widget legacy;
@@ -48,12 +62,12 @@ class ExchangeOnboardingPanel extends ConsumerWidget {
 
     return ref.watch(unifiedExchangeProgressProvider).when(
           loading: () => const LinearProgressIndicator(),
-          error: (_, __) => Card(
+          error: (error, __) => Card(
               child: Padding(
             padding: const EdgeInsets.all(20),
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(context.tr('Could not check your Exchange application.')),
+              Text(context.tr(exchangeProgressErrorMessage(error))),
               TextButton(onPressed: refresh, child: Text(context.tr('Check status'))),
             ]),
           )),
