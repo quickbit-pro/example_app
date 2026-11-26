@@ -135,6 +135,7 @@ builder.Services.AddScoped<HoppaFlowLogCollector>();
 builder.Services.AddScoped<IHoppaFlowLogCollector>(serviceProvider =>
     serviceProvider.GetRequiredService<HoppaFlowLogCollector>());
 builder.Services.AddHostedService<AdminCustomerSyncWorker>();
+builder.Services.AddHostedService<NeoBanking.Api.Auth.BlockedEmailDomainSync>();
 builder.Services.AddScoped<NeoBanking.Api.Admin.AdminKpiService>();
 builder.Services.Configure<NeoBanking.Api.Admin.AdminRemindersOptions>(
     builder.Configuration.GetSection(NeoBanking.Api.Admin.AdminRemindersOptions.SectionName));

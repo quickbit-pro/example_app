@@ -83,6 +83,8 @@ public sealed class NeoBankingDbContext : DbContext
 
     public DbSet<SupportTicketMessage> SupportTicketMessages => Set<SupportTicketMessage>();
 
+    public DbSet<BlockedEmailDomain> BlockedEmailDomains => Set<BlockedEmailDomain>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("neobanking");

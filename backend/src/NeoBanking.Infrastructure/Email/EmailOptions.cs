@@ -33,9 +33,17 @@ public sealed class EmailOptions
 
     /// <summary>
     /// When true, sign-up rejects addresses at throwaway mailbox providers
-    /// (mailinator and the like), using the list bundled with the API.
+    /// (mailinator and the like), using the list bundled with the API plus the
+    /// copy of the platform's list kept by the blocked-domain sync.
     /// </summary>
     public bool BlockDisposableSignupDomains { get; init; } = true;
+
+    /// <summary>
+    /// How often the platform's current blocklist is copied into this installation, in
+    /// hours. The copy adds to the bundled list, so a failed sync never unblocks anything.
+    /// Zero turns the sync off and leaves only the bundled list.
+    /// </summary>
+    public int BlockedDomainSyncHours { get; init; } = 6;
 
     /// <summary>Comma-separated domains rejected at sign-up in addition to the bundled list.</summary>
     public string BlockedSignupDomains { get; init; } = string.Empty;

@@ -765,6 +765,20 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                     b.ToTable("banking_snapshots", "neobanking");
                 });
 
+            modelBuilder.Entity("NeoBanking.Domain.Entities.BlockedEmailDomain", b =>
+                {
+                    b.Property<string>("Domain")
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
+                    b.Property<DateTimeOffset>("SyncedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Domain");
+
+                    b.ToTable("blocked_email_domains", "neobanking");
+                });
+
             modelBuilder.Entity("NeoBanking.Domain.Entities.CompanyInstallation", b =>
                 {
                     b.Property<Guid>("Id")
