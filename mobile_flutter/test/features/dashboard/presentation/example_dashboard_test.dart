@@ -476,6 +476,38 @@ void main() {
     });
   }
 
+  testWidgets('Home hides Request when member transfers are off',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final theme = buildAppThemes(_branding).dark;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _hermeticOverrides(),
+        child: MaterialApp(
+          theme: theme,
+          darkTheme: theme,
+          themeMode: ThemeMode.dark,
+          home: ExampleDashboard(
+            animateChart: false,
+            snapshot: _activitySnapshot(const []),
+            unreadNotifications: 0,
+            onRefresh: () async {},
+            greetingTime: DateTime(2026, 1, 1, 9),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Request'), findsNothing);
+    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Deposit'), findsOneWidget);
+    expect(find.text('Buy'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('EXAMPLE home places its card shelf between balance and accounts',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(390, 844));

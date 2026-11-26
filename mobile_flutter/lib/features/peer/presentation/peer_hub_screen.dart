@@ -57,8 +57,10 @@ class _PeerHubScreenState extends ConsumerState<PeerHubScreen> {
     final confirmation = await confirmPeerAction(
       context,
       ref,
-      reason:
-          context.tr('Confirm paying {p0} to {p1}', {'p0': peerMoney(request.currency, request.amount), 'p1': request.otherUser.fullName}),
+      reason: context.tr('Confirm paying {p0} to {p1}', {
+        'p0': peerMoney(request.currency, request.amount),
+        'p1': request.otherUser.fullName
+      }),
     );
     if (confirmation == null || !mounted) return;
     setState(() => _busyRequests.add(request.id));
@@ -70,8 +72,10 @@ class _PeerHubScreenState extends ConsumerState<PeerHubScreen> {
           );
       invalidatePeerData(ref);
       if (!mounted) return;
-      _toast(
-          context.tr('Paid {p0} to {p1}.', {'p0': peerMoney(request.currency, request.amount), 'p1': request.otherUser.fullName}));
+      _toast(context.tr('Paid {p0} to {p1}.', {
+        'p0': peerMoney(request.currency, request.amount),
+        'p1': request.otherUser.fullName
+      }));
     } catch (error) {
       if (!mounted) return;
       _toast(peerErrorText(error));
@@ -175,7 +179,8 @@ class _PeerHubScreenState extends ConsumerState<PeerHubScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final enabled = ref.watch(peerTransfersEnabledProvider).valueOrNull ?? true;
+    final enabled =
+        ref.watch(peerTransfersEnabledProvider).valueOrNull ?? false;
     final tenant = ref.watch(mobileTenantConfigProvider).valueOrNull;
     final fiatEnabled = tenant?.equalsMoneyEnabled ?? true;
     final width = MediaQuery.sizeOf(context).width;
@@ -184,16 +189,17 @@ class _PeerHubScreenState extends ConsumerState<PeerHubScreen> {
     final lists = <Widget>[
       _RequestsSection(
         busy: _busyRequests,
-        onPay: _pay,
+        onPay: enabled ? _pay : null,
         onDecline: _decline,
         onCancel: _cancel,
       ),
       const SizedBox(height: 18),
       _ContactsSection(
-        onPick: (contact) => desktop
-            ? _openComposer(PeerComposerMode.send, recipient: contact.user)
-            : _openComposer(PeerComposerMode.send, recipient: contact.user),
-        onAdd: () => _openComposer(PeerComposerMode.send),
+        onPick: enabled
+            ? (contact) =>
+                _openComposer(PeerComposerMode.send, recipient: contact.user)
+            : null,
+        onAdd: enabled ? () => _openComposer(PeerComposerMode.send) : null,
         onRemove: _removeContact,
       ),
       const SizedBox(height: 18),
@@ -425,7 +431,8 @@ class _WayTile extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
         child: Row(
           children: [
-            ExampleIconTile(icon: icon, color: ExamplePalette.of(context).accent),
+            ExampleIconTile(
+                icon: icon, color: ExamplePalette.of(context).accent),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -466,7 +473,7 @@ class _RequestsSection extends ConsumerWidget {
   });
 
   final Set<String> busy;
-  final ValueChanged<PeerPaymentRequest> onPay;
+  final ValueChanged<PeerPaymentRequest>? onPay;
   final ValueChanged<PeerPaymentRequest> onDecline;
   final ValueChanged<PeerPaymentRequest> onCancel;
 
@@ -505,7 +512,7 @@ class _RequestsSection extends ConsumerWidget {
                   PeerRequestTile(
                     request: request,
                     busy: busy.contains(request.id),
-                    onPay: () => onPay(request),
+                    onPay: onPay == null ? null : () => onPay!(request),
                     onDecline: () => onDecline(request),
                     onTap: () => showPeerRequestDetails(context, request),
                   ),
@@ -563,8 +570,8 @@ class _ContactsSection extends ConsumerWidget {
     required this.onRemove,
   });
 
-  final ValueChanged<PeerContact> onPick;
-  final VoidCallback onAdd;
+  final ValueChanged<PeerContact>? onPick;
+  final VoidCallback? onAdd;
   final ValueChanged<PeerContact> onRemove;
 
   @override
@@ -602,7 +609,7 @@ class _ContactsSection extends ConsumerWidget {
                   _ContactBubble(
                     label: contact.displayName.split(' ').first,
                     avatar: PeerAvatar(user: contact.user, size: 48),
-                    onTap: () => onPick(contact),
+                    onTap: onPick == null ? null : () => onPick!(contact),
                     onLongPress: () => onRemove(contact),
                   ),
               ],
@@ -626,7 +633,7 @@ class _ContactBubble extends StatelessWidget {
 
   final String label;
   final Widget avatar;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
   @override

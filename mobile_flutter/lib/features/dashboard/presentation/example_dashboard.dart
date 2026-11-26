@@ -995,12 +995,13 @@ class _QuickActionsRow extends StatelessWidget {
             enabled: snapshot.outflowsEnabled || snapshot.fiatEnabled,
             onTap: () => _openSend(context, ref, snapshot),
           ),
-          _HomeAction(
-            icon: Icons.south_west_rounded,
-            label: context.tr('Request'),
-            enabled: snapshot.outflowsEnabled && !snapshot.isBusinessAccount,
-            onTap: () => context.go(AppRoutes.peerRequest),
-          ),
+          if (snapshot.outflowsEnabled && !snapshot.isBusinessAccount)
+            _HomeAction(
+              icon: Icons.south_west_rounded,
+              label: context.tr('Request'),
+              enabled: true,
+              onTap: () => context.go(AppRoutes.peerRequest),
+            ),
           _HomeAction(
             icon: Icons.swap_horiz_rounded,
             label: context.tr('Exchange'),
@@ -1657,7 +1658,8 @@ class _DesktopBalancePanel extends StatelessWidget {
                   ? context
                       .tr('Balance history hidden while balances are hidden.')
                   : series.description ??
-                      context.tr('The balance trend appears after your first transactions.'),
+                      context.tr(
+                          'The balance trend appears after your first transactions.'),
               style: TextStyle(
                 fontSize: 12.5 * context.brandDesign.typographyScale,
                 color: ExampleInk.tertiary(context),

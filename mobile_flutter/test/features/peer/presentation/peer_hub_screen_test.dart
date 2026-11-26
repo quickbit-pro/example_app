@@ -86,7 +86,8 @@ final _contacts = [
 Widget _app(
     {required Size size,
     PeerComposerMode mode = PeerComposerMode.send,
-    bool light = false}) {
+    bool light = false,
+    Future<bool> Function()? enabled}) {
   final themes = buildAppThemes(_branding);
   final theme = light ? themes.light : themes.dark;
   return ProviderScope(
@@ -94,7 +95,8 @@ Widget _app(
       peerRequestsProvider.overrideWith((ref) async => _requests),
       peerRecentProvider.overrideWith((ref) async => _recent),
       peerContactsProvider.overrideWith((ref) async => _contacts),
-      peerTransfersEnabledProvider.overrideWith((ref) async => true),
+      peerTransfersEnabledProvider
+          .overrideWith((ref) => (enabled ?? () async => true)()),
       peerAvailableBalancesProvider.overrideWith((ref) async => {'USD': 120.0}),
       peerFeeInfoProvider.overrideWith((ref) async => _fee),
       hoppaWalletAssetsProvider.overrideWith((ref) async => const [_asset]),
@@ -156,6 +158,48 @@ const _asset = HoppaWalletAsset(
 );
 
 void main() {
+  testWidgets('disabled hub fails closed: no pay, no contact or add shortcuts',
+      (tester) async {
+    const size = Size(390, 1400);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_app(size: size, enabled: () async => false));
+    await tester.pumpAndSettle();
+
+    expect(
+        find.text(
+            'Member-to-member transfers are not switched on for this programme yet.'),
+        findsOneWidget);
+    expect(find.text(r'Pay $42.50'), findsNothing);
+    expect(find.text('Decline'), findsOneWidget);
+
+    await tester.tap(find.text('New'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PeerComposer), findsNothing);
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PeerComposer), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hub stays closed while the capability is still loading',
+      (tester) async {
+    const size = Size(390, 1400);
+    await tester.binding.setSurfaceSize(size);
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_app(
+        size: size,
+        enabled: () =>
+            Future<bool>.delayed(const Duration(minutes: 1), () => true)));
+    await tester.pump();
+    expect(find.widgetWithText(FilledButton, 'Send'), findsNothing);
+    expect(
+        find.text(
+            'Member-to-member transfers are not switched on for this programme yet.'),
+        findsOneWidget);
+    await tester.pump(const Duration(minutes: 2));
+  });
+
   testWidgets('crypto action follows the current Send / Request selection',
       (tester) async {
     const size = Size(1280, 1000);

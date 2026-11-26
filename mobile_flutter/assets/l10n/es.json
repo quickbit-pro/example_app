@@ -4246,5 +4246,8 @@
   "{p0}, {p1}, worth {p2}": "{p0}, {p1}, vale {p2}",
   "{p0}, {p1}, {p2}, balance {p3}{p4}": "{p0}, {p1}, {p2}, saldo {p3}{p4}",
   "{p0}, {p1}, {p2}, open personal details": "{p0}, {p1}, {p2}, información personal abierta",
-  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p1} de {p2} requisitos cumplidos."
+  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p1} de {p2} requisitos cumplidos.",
+  "Request account closure": "Solicitar el cierre de la cuenta",
+  "Ask support to close your account": "Pide al soporte que cierre tu cuenta",
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Nuestro equipo de soporte revisará tu solicitud y se pondrá en contacto contigo para confirmar antes de cerrar nada. Tu cuenta seguirá abierta hasta entonces."
 }

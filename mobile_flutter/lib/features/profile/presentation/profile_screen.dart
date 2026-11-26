@@ -23,6 +23,7 @@ import '../../banking/application/banking_providers.dart';
 import '../../platform/application/platform_providers.dart';
 import '../../auth/data/auth_api.dart';
 import 'kyc_status_overview_screen.dart';
+import 'account_closure_dialog.dart';
 import 'legal_documents_sheet.dart';
 import 'security_sheets.dart';
 import 'biometric_reset_dialog.dart';
@@ -445,6 +446,12 @@ class _ExampleProfileContentState extends ConsumerState<_ExampleProfileContent> 
     final signOutSection = ExampleListGroup(
       children: [
         _ExampleDestructiveRow(
+          icon: Icons.person_remove_outlined,
+          title: context.tr('Request account closure'),
+          subtitle: context.tr('Ask support to close your account'),
+          onTap: () => showAccountClosureDialog(context),
+        ),
+        _ExampleDestructiveRow(
           icon: Icons.logout_rounded,
           title: context.tr('Sign out'),
           subtitle: context.tr('On this device'),
@@ -503,6 +510,13 @@ class _ExampleProfileContentState extends ConsumerState<_ExampleProfileContent> 
                             onTap: () => setState(() => _desktopSection = i),
                           ),
                         const SizedBox(height: AppSpacing.md),
+                        _DesktopSettingsNavItem(
+                          label: context.tr('Request account closure'),
+                          icon: Icons.person_remove_outlined,
+                          selected: false,
+                          destructive: true,
+                          onTap: () => showAccountClosureDialog(context),
+                        ),
                         _DesktopSettingsNavItem(
                           label: context.tr('Sign out'),
                           icon: Icons.logout_rounded,
@@ -2104,9 +2118,10 @@ class _ExampleSettingsSkeleton extends StatelessWidget {
               const SizedBox(height: AppSpacing.lg),
               section(settingsRows(2)),
               const SizedBox(height: AppSpacing.lg),
-              // Sign out stands in its own unlabelled group, and so does its
-              // placeholder; leaving it out shortened the page by a group.
-              ExampleListGroup(children: settingsRows(1)),
+              // Account closure and sign out stand in their own unlabelled
+              // group, and so does their placeholder; leaving it out shortened
+              // the page by a group.
+              ExampleListGroup(children: settingsRows(2)),
             ],
           ),
         ),
@@ -2421,6 +2436,12 @@ class _SettingsPanel extends ConsumerWidget {
               title: context.tr('Support tickets'),
               subtitle: context.tr('View requests and replies'),
               onTap: () => context.push('/support'),
+            ),
+            NeoSettingsRow(
+              icon: Icons.person_remove_outlined,
+              title: context.tr('Request account closure'),
+              subtitle: context.tr('Ask support to close your account'),
+              onTap: () => showAccountClosureDialog(context),
             ),
             if (ref
                     .watch(mobileTenantConfigProvider)

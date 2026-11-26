@@ -2351,6 +2351,10 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<string>("Kind")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
                     b.Property<Guid>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("uuid");
@@ -2378,6 +2382,10 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                     b.HasIndex("CompanyInstallationId");
 
                     b.HasIndex("UserId");
+
+                    b.HasIndex("CompanyInstallationId", "UserId")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'account_closure' AND \"Status\" <> 'resolved'");
 
                     b.HasIndex("CompanyInstallationId", "Status", "UpdatedAt");
 

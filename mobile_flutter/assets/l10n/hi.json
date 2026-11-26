@@ -4246,5 +4246,8 @@
   "{p0}, {p1}, worth {p2}": "{p0}, {p1}, मूल्य {p2}",
   "{p0}, {p1}, {p2}, balance {p3}{p4}": "{p0}, {p1}, {p2}, शेष {p3}{p4}",
   "{p0}, {p1}, {p2}, open personal details": "{p0}, {p1}, {p2}, खुले व्यक्तिगत विवरण",
-  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p2} में से {p1} आवश्यकताएँ पूरी की गईं।"
+  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p2} में से {p1} आवश्यकताएँ पूरी की गईं।",
+  "Request account closure": "खाता बंद करने का अनुरोध करें",
+  "Ask support to close your account": "सहायता टीम से अपना खाता बंद करने को कहें",
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "हमारी सहायता टीम आपके अनुरोध की समीक्षा करेगी और कुछ भी बंद करने से पहले पुष्टि के लिए आपसे संपर्क करेगी। तब तक आपका खाता खुला रहेगा।"
 }

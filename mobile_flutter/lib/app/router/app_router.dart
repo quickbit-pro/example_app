@@ -24,6 +24,7 @@ import '../../features/money/presentation/money_screen.dart';
 import '../../features/money/domain/bank_payee_draft.dart';
 import '../../features/platform/presentation/banking_services_screen.dart';
 import '../../features/platform/application/platform_providers.dart';
+import '../../features/rewards/domain/rewards_models.dart';
 import '../../features/platform/presentation/onboarding_banking_screen.dart';
 import '../../features/platform/presentation/payments_screen.dart';
 import '../../features/assistant/presentation/ask_ai_screen.dart';
@@ -393,6 +394,14 @@ String? _authRedirect(Ref ref, GoRouterState state) {
     return AppRoutes.walletAssets;
   }
 
+  final tenantConfig = ref.read(mobileTenantConfigProvider).valueOrNull;
+  if (tenantConfig != null) {
+    final rewardsRedirect = _rewardsRedirect(path, tenantConfig);
+    if (rewardsRedirect != null) return rewardsRedirect;
+    final peerRedirect = _peerRedirect(state.uri, tenantConfig);
+    if (peerRedirect != null) return peerRedirect;
+  }
+
   if (isAuthRoute || choosingTier) {
     final from = state.uri.queryParameters['from'];
     if (from == null || from.isEmpty || from == AppRoutes.login) {
@@ -412,6 +421,35 @@ String? _authRedirect(Ref ref, GoRouterState state) {
     return target.toString();
   }
 
+  return null;
+}
+
+/// Rewards deep links (notifications, `next=rewards`, back fallbacks) follow
+/// the same tenant flags as the Rewards navigation destination.
+String? _rewardsRedirect(String path, MobileTenantConfig config) {
+  if (path == AppRoutes.rewards &&
+      !config.referralsEnabled &&
+      !config.vouchersEnabled) {
+    return AppRoutes.home;
+  }
+  if ((path == AppRoutes.rewardsFriends || path == AppRoutes.rewardsEarnings) &&
+      !config.referralsEnabled) {
+    return AppRoutes.home;
+  }
+  return null;
+}
+
+/// Member transfers need wallet outflows; with neither they nor bank
+/// transfers are on, /send has nothing to offer. Requests are member
+/// transfers only, so they need outflows on their own.
+String? _peerRedirect(Uri uri, MobileTenantConfig config) {
+  if (uri.path != AppRoutes.peer) return null;
+  if (uri.queryParameters['mode'] == 'request') {
+    return config.walletOutflowsEnabled ? null : AppRoutes.home;
+  }
+  if (!config.walletOutflowsEnabled && !config.equalsMoneyEnabled) {
+    return AppRoutes.home;
+  }
   return null;
 }
 

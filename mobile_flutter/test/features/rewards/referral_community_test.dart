@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_flutter/features/platform/application/platform_providers.dart';
 import 'package:mobile_flutter/features/platform/data/mobile_platform_api.dart';
 import 'package:mobile_flutter/features/rewards/domain/referral_community.dart';
+import 'package:mobile_flutter/features/rewards/domain/rewards_models.dart';
 import 'package:mobile_flutter/features/rewards/presentation/referral_community_screen.dart';
 
 ReferralCommunity sample(bool enabled) => ReferralCommunity.fromJson({
@@ -41,7 +42,31 @@ class CommunityApiFake extends MobilePlatformApi {
       [];
 }
 
+MobileTenantConfig _tenant({required bool referrals}) =>
+    MobileTenantConfig.fromJson({
+      'features': {'referralsEnabled': referrals}
+    });
+
 void main() {
+  testWidgets(
+      'with referrals off the Community entry is absent and never calls the API',
+      (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          mobileTenantConfigProvider
+              .overrideWith((ref) async => _tenant(referrals: false)),
+          referralCommunityProvider('p').overrideWith((ref) async {
+            calls++;
+            return sample(true);
+          }),
+        ],
+        child: const MaterialApp(
+            home: Scaffold(body: ReferralCommunityEntry(programId: 'p')))));
+    await tester.pumpAndSettle();
+    expect(find.text('Example Community'), findsNothing);
+    expect(calls, 0);
+  });
   test('community and earnings decode wire casing and decimal strings', () {
     final community = sample(true);
     expect(community.l2Percent, 15);
@@ -63,6 +88,8 @@ void main() {
   testWidgets('non-members never see the Community entry', (tester) async {
     await tester.pumpWidget(ProviderScope(
         overrides: [
+          mobileTenantConfigProvider
+              .overrideWith((ref) async => _tenant(referrals: true)),
           referralCommunityProvider('p')
               .overrideWith((ref) async => sample(false))
         ],
@@ -76,6 +103,8 @@ void main() {
       (tester) async {
     await tester.pumpWidget(ProviderScope(
         overrides: [
+          mobileTenantConfigProvider
+              .overrideWith((ref) async => _tenant(referrals: true)),
           referralCommunityProvider('p')
               .overrideWith((ref) async => sample(true)),
           mobilePlatformApiProvider.overrideWithValue(CommunityApiFake()),
@@ -98,6 +127,8 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(ProviderScope(
         overrides: [
+          mobileTenantConfigProvider
+              .overrideWith((ref) async => _tenant(referrals: true)),
           referralCommunityProvider('p')
               .overrideWith((ref) async => sample(true)),
           mobilePlatformApiProvider.overrideWithValue(CommunityApiFake()),

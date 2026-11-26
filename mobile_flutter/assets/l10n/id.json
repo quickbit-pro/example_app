@@ -4246,5 +4246,8 @@
   "{p0}, {p1}, worth {p2}": "{p0}, {p1}, senilai {p2}",
   "{p0}, {p1}, {p2}, balance {p3}{p4}": "{p0}, {p1}, {p2}, saldo {p3}{p4}",
   "{p0}, {p1}, {p2}, open personal details": "{p0}, {p1}, {p2}, informasi pribadi terbuka",
-  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p1} dari {p2} persyaratan terpenuhi."
+  "{p0}. {p1} of {p2} requirements met.": "{p0}. {p1} dari {p2} persyaratan terpenuhi.",
+  "Request account closure": "Ajukan penutupan akun",
+  "Ask support to close your account": "Minta dukungan menutup akun Anda",
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Tim dukungan kami akan meninjau permintaan Anda dan menghubungi Anda untuk konfirmasi sebelum apa pun ditutup. Akun Anda tetap terbuka hingga saat itu."
 }

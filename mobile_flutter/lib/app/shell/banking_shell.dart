@@ -106,7 +106,7 @@ class BankingShell extends ConsumerWidget {
         ),
         route: AppRoutes.activity,
       ),
-      if (rewardsEnabled || (isExample && !isBusinessAccount))
+      if (rewardsEnabled)
         (
           item: NavigationDestination(
             icon: const Icon(Icons.card_giftcard_outlined),
@@ -181,11 +181,24 @@ class BankingShell extends ConsumerWidget {
     final width = MediaQuery.sizeOf(context).width;
     if (width >= ExampleBreakpoints.desktop) {
       final exchangeEnabled = tenantConfig?.boomFiExchangeEnabled == true;
+      // The rail's Send follows the dashboard's Send quick action: member
+      // transfers (wallet outflows; a business account needs its account
+      // ready instead) or bank transfers. Unknown config hides it.
+      final snapshot = dashboard.valueOrNull;
+      final outflows = snapshot == null
+          ? false
+          : isBusinessAccount
+              ? snapshot.profile.isKycReady || snapshot.canUseBanking
+              : tenantConfig?.walletOutflowsEnabled == true;
+      final showSend =
+          tenantConfig != null && (outflows || tenantConfig.equalsMoneyEnabled);
       return _ExampleDesktopShell(
         destinations: destinations,
         selectedIndex: selected,
         location: location,
         showExchange: exchangeEnabled,
+        showSend: showSend,
+        sendRoute: isBusinessAccount ? AppRoutes.pay : AppRoutes.peer,
         settingsSelected: location.startsWith(AppRoutes.profile),
         peerSelected: location.startsWith(AppRoutes.peer),
         dashboard: dashboard,
@@ -269,6 +282,8 @@ class _ExampleDesktopShell extends StatelessWidget {
     required this.selectedIndex,
     required this.location,
     required this.showExchange,
+    required this.showSend,
+    required this.sendRoute,
     required this.settingsSelected,
     required this.peerSelected,
     required this.dashboard,
@@ -279,6 +294,8 @@ class _ExampleDesktopShell extends StatelessWidget {
   final int selectedIndex;
   final String location;
   final bool showExchange;
+  final bool showSend;
+  final String sendRoute;
   final bool settingsSelected;
   final bool peerSelected;
   final AsyncValue<DashboardSnapshot> dashboard;
@@ -330,6 +347,8 @@ class _ExampleDesktopShell extends StatelessWidget {
                 destinations: destinations,
                 selectedIndex: selectedIndex,
                 showExchange: showExchange,
+                showSend: showSend,
+                sendRoute: sendRoute,
                 exchangeSelected: exchangeSelected,
                 settingsSelected: settingsSelected,
                 peerSelected: peerSelected,
@@ -365,6 +384,8 @@ class _ExampleRail extends StatelessWidget {
     required this.destinations,
     required this.selectedIndex,
     required this.showExchange,
+    required this.showSend,
+    required this.sendRoute,
     required this.exchangeSelected,
     required this.settingsSelected,
     required this.peerSelected,
@@ -375,6 +396,8 @@ class _ExampleRail extends StatelessWidget {
   final List<ShellDestination> destinations;
   final int selectedIndex;
   final bool showExchange;
+  final bool showSend;
+  final String sendRoute;
   final bool exchangeSelected;
   final bool settingsSelected;
   final bool peerSelected;
@@ -418,13 +441,13 @@ class _ExampleRail extends StatelessWidget {
                 onTap: () => context.go(destinations[index].route),
               ),
               const SizedBox(height: 10),
-              if (destinations[index].route == AppRoutes.home) ...[
+              if (showSend && destinations[index].route == AppRoutes.home) ...[
                 _RailItem(
                   icon: const Icon(Icons.send_outlined),
                   selectedIcon: const Icon(Icons.send_rounded),
                   label: context.tr('Send'),
                   selected: peerSelected,
-                  onTap: () => context.go(AppRoutes.peer),
+                  onTap: () => context.go(sendRoute),
                 ),
                 const SizedBox(height: 10),
               ],

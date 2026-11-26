@@ -21,27 +21,33 @@ class ReferralCommunityEntry extends ConsumerWidget {
   const ReferralCommunityEntry({required this.programId, super.key});
   final String? programId;
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(referralCommunityProvider(programId)).when(
-            loading: () => const SizedBox.shrink(),
-            error: (_, __) => const SizedBox.shrink(),
-            data: (community) => community?.enabled != true
-                ? const SizedBox.shrink()
-                : Padding(
-                    padding: const EdgeInsets.only(bottom: 20),
-                    child: Card(
-                        child: ListTile(
-                            leading: const Icon(Icons.hub_outlined),
-                            title: Text(context.tr('Example Community')),
-                            subtitle: Text(context.tr(
-                                'Your community and earnings across three generations')),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                    builder: (_) => ReferralCommunityScreen(
-                                        programId: programId))))),
-                  ),
-          );
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Community is part of the referral programme: with referrals off the
+    // entry is not rendered and the community API is not called.
+    final referralsEnabled = ref.watch(mobileTenantConfigProvider
+        .select((config) => config.valueOrNull?.referralsEnabled == true));
+    if (!referralsEnabled) return const SizedBox.shrink();
+    return ref.watch(referralCommunityProvider(programId)).when(
+          loading: () => const SizedBox.shrink(),
+          error: (_, __) => const SizedBox.shrink(),
+          data: (community) => community?.enabled != true
+              ? const SizedBox.shrink()
+              : Padding(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  child: Card(
+                      child: ListTile(
+                          leading: const Icon(Icons.hub_outlined),
+                          title: Text(context.tr('Example Community')),
+                          subtitle: Text(context.tr(
+                              'Your community and earnings across three generations')),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                  builder: (_) => ReferralCommunityScreen(
+                                      programId: programId))))),
+                ),
+        );
+  }
 }
 
 class ReferralCommunityScreen extends ConsumerStatefulWidget {
@@ -90,8 +96,8 @@ class _ReferralCommunityScreenState
       });
     } catch (_) {
       if (mounted) {
-        setState(
-            () => _error = context.tr('Community earnings are temporarily unavailable.'));
+        setState(() => _error =
+            context.tr('Community earnings are temporarily unavailable.'));
       }
     } finally {
       if (mounted) setState(() => _loading = false);

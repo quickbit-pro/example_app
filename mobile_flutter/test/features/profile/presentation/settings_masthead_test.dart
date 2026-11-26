@@ -345,6 +345,37 @@ void main() {
     }
   }
 
+  for (final (branding, width) in [
+    (_exampleBranding, 390.0),
+    (_exampleBranding, 1280.0),
+    (_tenantBranding, 390.0),
+  ]) {
+    testWidgets(
+        '${branding.brandId} settings at $width offers account closure and asks before filing it',
+        (tester) async {
+      await _pumpAt(tester,
+          _host(width: width, brightness: Brightness.dark, branding: branding),
+          width: width);
+      final row = find.text('Request account closure');
+      if (width < 800) {
+        await tester.scrollUntilVisible(row, 300,
+            scrollable: find.byType(Scrollable).first);
+        await tester.pumpAndSettle();
+      }
+      expect(row, findsOneWidget);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.textContaining('Your account stays open until then.'),
+          findsOneWidget);
+      expect(find.text('Send request'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final branding in [_exampleBranding, _tenantBranding]) {
     testWidgets('${branding.brandId} settings opens all shared legal PDFs',
         (tester) async {

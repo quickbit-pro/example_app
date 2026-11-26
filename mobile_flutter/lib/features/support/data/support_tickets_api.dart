@@ -101,6 +101,15 @@ class SupportTicketsApi {
         options: Options(extra: {'sensitiveRequest': true}),
       ))
           .data!);
+  /// Asks support to close the account. Files a ticket only; support does the
+  /// closure. [requestId] makes retries return the same ticket.
+  Future<SupportTicketDetail> requestAccountClosure(String requestId) async =>
+      SupportTicketDetail.fromJson((await _dio.post<Map<String, dynamic>>(
+        '$_path/account-closure',
+        data: {'requestId': requestId},
+        options: Options(extra: {'sensitiveRequest': true}),
+      ))
+          .data!);
   Future<void> reply(String id, String body, String revision) async {
     await _dio.post<void>(
       '$_path/${Uri.encodeComponent(id)}/replies',

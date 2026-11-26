@@ -372,6 +372,10 @@ public sealed class PeerTransferService(
             CreatedAt = now,
             UpdatedAt = now
         };
+        var outflowError = await CheckWalletOutflowsAsync(cancellationToken);
+        if (outflowError is not null)
+            return ApplicationResult<PeerTransfer>.Failure(outflowError);
+
         dbContext.PeerTransfers.Add(transfer);
         await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -457,6 +461,35 @@ public sealed class PeerTransferService(
 
     private sealed record ProviderTransferOutcome(bool Succeeded, string? TransferId, ApplicationError? Error);
 
+    private async Task<ApplicationError?> CheckWalletOutflowsAsync(CancellationToken cancellationToken)
+    {
+        const string unavailable = "Transfers are temporarily unavailable. No money was taken from your account. Please try again later.";
+        try
+        {
+            // Never cache this setting: the platform administrator can change it at any time.
+            var result = await proxyHoppa.ExecuteAsync(new ProxyHoppaRequestCommand<object>
+            {
+                Method = HttpMethod.Get,
+                UpstreamPath = "/api/v2/transfers/capabilities",
+                FailureCode = "peer.send.outflow_check_unavailable",
+                FailureMessage = unavailable
+            }, cancellationToken);
+            if (result.IsSuccess && result.Value is { ValueKind: JsonValueKind.Object } payload &&
+                (payload.TryGetProperty("walletOutflowsEnabled", out var enabled) ||
+                 payload.TryGetProperty("WalletOutflowsEnabled", out enabled)))
+            {
+                if (enabled.ValueKind == JsonValueKind.True) return null;
+                if (enabled.ValueKind == JsonValueKind.False)
+                    return new ApplicationError("peer.send.outflows_disabled", unavailable, StatusCodes.Status409Conflict);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not verify company wallet outflows before a peer payment");
+        }
+        return new ApplicationError("peer.send.outflow_check_unavailable", unavailable, StatusCodes.Status503ServiceUnavailable);
+    }
+
     private async Task<ProviderTransferOutcome> ProviderTransferAsync(
         string leg,
         string providerUserId,
@@ -473,6 +506,7 @@ public sealed class PeerTransferService(
             UserId = int.TryParse(providerUserId, out var numeric) ? numeric : (object)providerUserId,
             Amount = PeerTransferRules.FormatAmount(amount, currency),
             Currency = currency,
+            RequireWalletOutflowsEnabled = leg == "user-to-master",
             Description = Truncate(description, 250),
             ExternalReferenceId = externalReferenceId
         };
@@ -490,6 +524,12 @@ public sealed class PeerTransferService(
         {
             var error = result.Error!;
             var providerMessage = ProviderMessage(error.Detail);
+            if (leg == "user-to-master" && error.StatusCode == StatusCodes.Status403Forbidden &&
+                string.Equals(ProviderErrorCode(error.Detail), "WHITELABEL_WALLET_OUTFLOWS_DISABLED", StringComparison.Ordinal))
+                return new ProviderTransferOutcome(false, null, new ApplicationError(
+                    "peer.send.outflows_disabled",
+                    "Transfers are temporarily unavailable. No money was taken from your account. Please try again later.",
+                    StatusCodes.Status409Conflict));
             return new ProviderTransferOutcome(
                 false,
                 null,
@@ -585,6 +625,11 @@ public sealed class PeerTransferService(
         {
             return Fail<PeerPaymentRequestDto>("peer.request.too_many_open", "You already have open requests with this member. Wait for a reply or cancel one first.", StatusCodes.Status429TooManyRequests);
         }
+
+        // A request exists to be paid with a wallet outflow, so it follows the same live setting as a send.
+        var outflowError = await CheckWalletOutflowsAsync(cancellationToken);
+        if (outflowError is not null)
+            return ApplicationResult<PeerPaymentRequestDto>.Failure(outflowError);
 
         var note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
         var paymentRequest = new PeerPaymentRequest
@@ -1118,6 +1163,17 @@ public sealed class PeerTransferService(
         StatusCodes.Status429TooManyRequests => StatusCodes.Status429TooManyRequests,
         _ => StatusCodes.Status502BadGateway
     };
+
+    private static string? ProviderErrorCode(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail)) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(detail);
+            return ReadString(document.RootElement, "errorCode", "ErrorCode", "code", "Code");
+        }
+        catch (JsonException) { return null; }
+    }
 
     /// <summary>The provider's own explanation ("Insufficient balance…") beats our generic text.</summary>
     private static string? ProviderMessage(string? rawBody)

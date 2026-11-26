@@ -13,12 +13,16 @@ public sealed class SupportTicketConfiguration : IEntityTypeConfiguration<Suppor
         builder.Property(x => x.Subject).IsRequired().HasMaxLength(160);
         builder.Property(x => x.Status).IsRequired().HasMaxLength(24);
         builder.Property(x => x.Revision).IsConcurrencyToken();
+        builder.Property(x => x.Kind).HasMaxLength(32);
         builder.HasOne(x => x.CompanyInstallation).WithMany()
             .HasForeignKey(x => x.CompanyInstallationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(x => x.User).WithMany()
             .HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(x => new { x.CompanyInstallationId, x.UserId, x.UpdatedAt });
         builder.HasIndex(x => new { x.CompanyInstallationId, x.Status, x.UpdatedAt });
+        // One open account-closure request per member; support closing it frees the slot.
+        builder.HasIndex(x => new { x.CompanyInstallationId, x.UserId }).IsUnique()
+            .HasFilter("\"Kind\" = 'account_closure' AND \"Status\" <> 'resolved'");
     }
 }
 

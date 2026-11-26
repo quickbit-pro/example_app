@@ -113,7 +113,11 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
               final summary = data.summary;
               final programmeOn =
                   data.referralsEnabled && (summary?.enabled ?? false);
-              final referrals = programmeOn
+              // With only vouchers enabled the referral "not enabled" card is
+              // not rendered: it would name a feature this tenant hides.
+              final referralsCardVisible =
+                  data.referralsEnabled || !data.vouchersEnabled;
+              final Widget? referrals = programmeOn
                   ? _ReferralOverview(
                       summary: summary!,
                       friends: data.referralFriends,
@@ -121,21 +125,23 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                       acceptingTerms: _acceptingTerms,
                       onAcceptTerms: _acceptTerms,
                     )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Incoming attribution can be pending before this
-                        // member is eligible to invite anyone themselves.
-                        if (data.referralsEnabled)
-                          const ReferralMemberStatusCard(),
-                        _UnavailableCard(
-                          icon: Icons.people_outline,
-                          title: context.tr('Referrals are not enabled'),
-                          message: context.tr(
-                              'This section appears automatically when your company enables its referral programme.'),
-                        ),
-                      ],
-                    );
+                  : !referralsCardVisible
+                      ? null
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Incoming attribution can be pending before this
+                            // member is eligible to invite anyone themselves.
+                            if (data.referralsEnabled)
+                              const ReferralMemberStatusCard(),
+                            _UnavailableCard(
+                              icon: Icons.people_outline,
+                              title: context.tr('Referrals are not enabled'),
+                              message: context.tr(
+                                  'This section appears automatically when your company enables its referral programme.'),
+                            ),
+                          ],
+                        );
               // The one big thing on the page, mounted above the columns
               // rather than inside one of them: at 1440 a hero that lived in
               // the left column would be a half-width panel with a half-width
@@ -169,7 +175,9 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                         ),
                       ],
                     )
-                  : !data.vouchersEnabled && !programmeOn
+                  : !programmeOn &&
+                          !data.referralsEnabled &&
+                          (!data.vouchersEnabled || referrals == null)
                       ? _UnavailableCard(
                           icon: Icons.confirmation_number_outlined,
                           title: context.tr('Vouchers are not available'),
@@ -241,15 +249,17 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(child: referrals),
-                            const SizedBox(width: 22),
+                            if (referrals != null) ...[
+                              Expanded(child: referrals),
+                              const SizedBox(width: 22),
+                            ],
                             Expanded(child: vouchers),
                           ],
                         )
                       else ...[
-                        referrals,
+                        if (referrals != null) referrals,
                         if (vouchers != null) ...[
-                          const SizedBox(height: 16),
+                          if (referrals != null) const SizedBox(height: 16),
                           vouchers,
                         ],
                       ],
@@ -400,13 +410,15 @@ class _RewardsScreenState extends ConsumerState<RewardsScreen> {
   Future<void> _openTerms(String? url) async {
     final target = Uri.tryParse(url?.trim() ?? '');
     if (target == null || !target.hasScheme) {
-      _message(
-          context.tr('Reward terms are published by your company. Contact support for a copy.'));
+      _message(context.tr(
+          'Reward terms are published by your company. Contact support for a copy.'));
       return;
     }
     final opened =
         await launchUrl(target, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) _message(context.tr('Could not open the terms document.'));
+    if (!opened && mounted) {
+      _message(context.tr('Could not open the terms document.'));
+    }
   }
 }
 
@@ -1729,7 +1741,8 @@ class _ReferralOverviewState extends ConsumerState<_ReferralOverview> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(context.tr('INVITE CODE'), style: ExampleTextStyles.label(context)),
+        Text(context.tr('INVITE CODE'),
+            style: ExampleTextStyles.label(context)),
         const SizedBox(height: AppSpacing.xs),
         DecoratedBox(
           decoration: BoxDecoration(

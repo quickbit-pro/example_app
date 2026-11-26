@@ -4246,5 +4246,8 @@
   "{p0}, {p1}, worth {p2}": "{p0}、{p1}、{p2}相当",
   "{p0}, {p1}, {p2}, balance {p3}{p4}": "{p0}、{p1}、{p2}、残高{p3}{p4}",
   "{p0}, {p1}, {p2}, open personal details": "{p0}, {p1}, {p2}, 個人情報を開く",
-  "{p0}. {p1} of {p2} requirements met.": "{p0}。{p2} 要件のうち {p1} が満たされました。"
+  "{p0}. {p1} of {p2} requirements met.": "{p0}。{p2} 要件のうち {p1} が満たされました。",
+  "Request account closure": "アカウント解約をリクエスト",
+  "Ask support to close your account": "サポートにアカウントの解約を依頼します",
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "サポートチームがリクエストを確認し、手続きを進める前に確認のためご連絡します。それまでアカウントは有効のままです。"
 }

@@ -4246,5 +4246,8 @@
   "{p0}, {p1}, worth {p2}": "{p0}, {p1}, بقيمة {p2}",
   "{p0}, {p1}, {p2}, balance {p3}{p4}": "{p0}, {p1}, {p2}, الرصيد {p3}{p4}",
   "{p0}, {p1}, {p2}, open personal details": "{p0}, {p1}, {p2}, تفاصيل شخصية مفتوحة",
-  "{p0}. {p1} of {p2} requirements met.": "{p0}. تم استيفاء متطلبات {p1} من {p2}."
+  "{p0}. {p1} of {p2} requirements met.": "{p0}. تم استيفاء متطلبات {p1} من {p2}.",
+  "Request account closure": "طلب إغلاق الحساب",
+  "Ask support to close your account": "اطلب من الدعم إغلاق حسابك",
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "سيراجع فريق الدعم طلبك ويتواصل معك للتأكيد قبل إغلاق أي شيء. يبقى حسابك مفتوحًا حتى ذلك الحين."
 }
