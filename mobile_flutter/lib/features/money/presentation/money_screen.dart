@@ -150,7 +150,10 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen>
             data: (snapshot) {
               if (!snapshot.canUseBanking) {
                 return _BankingRequired(
-                  onContinue: () => context.go('/onboarding/banking'),
+                  onContinue: () => context.go(
+                      snapshot.profile.isBusinessAccount
+                          ? AppRoutes.business
+                          : AppRoutes.bankingOnboarding),
                   header: gateHeader,
                 );
               }
