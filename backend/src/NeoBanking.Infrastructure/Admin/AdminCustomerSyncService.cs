@@ -36,12 +36,6 @@ public sealed class AdminCustomerSyncService(
     private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
     private const string EqualsNoCredentialsMessage = "EqualsMoney credentials not configured";
 
-    internal static void ResetBudgetsSuppression()
-    {
-        BudgetsSuppressedUntil.Clear();
-        CustomerBudgetsSuppressedUntil.Clear();
-    }
-
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public async Task SyncCompanyAsync(Guid companyInstallationId, CancellationToken cancellationToken)
@@ -177,6 +171,13 @@ public sealed class AdminCustomerSyncService(
               user.UpdatedAt <= snapshot.LastSyncAttemptAt && snapshot.ProviderUserId == providerUserId)))
             return true;
 
+        // "Link not found" is the normal state of a customer who is not provisioned YET. Anything that signals a
+        // change since the last attempt (first sync, webhook-requested sync, user row touched) must therefore
+        // re-probe budgets for this customer, otherwise a freshly provisioned account would show accounts-only
+        // data for the whole re-probe interval. The company-level suppression is not affected by this.
+        var changeSignalled = snapshot.LastSyncAttemptAt is not { } lastAttempt ||
+            (snapshot.SyncRequestedAt is { } requested && requested > lastAttempt) ||
+            user.UpdatedAt > lastAttempt;
         snapshot.LastSyncAttemptAt = now;
         ApplyLocalState(snapshot, user, onboarding, localKyc, localKyb);
         snapshot.ProviderUserId = providerUserId;
@@ -204,7 +205,8 @@ public sealed class AdminCustomerSyncService(
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
-        var budgetsTask = FetchBudgetsAsync(companyInstallationId, providerUserId, bypassBudgetsSuppression, cancellationToken);
+        var budgetsTask = FetchBudgetsAsync(
+            companyInstallationId, providerUserId, bypassBudgetsSuppression, bypassBudgetsSuppression || changeSignalled, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
@@ -580,17 +582,20 @@ public sealed class AdminCustomerSyncService(
     /// (404 "not enabled" / "credentials not configured", not a per-user 404), stop asking for every other
     /// customer until the re-probe interval passes. A skipped call yields the same 404 result the platform would,
     /// so projection and error joining are unchanged. An explicit single-customer admin refresh passes
-    /// <paramref name="bypassSuppression"/> to probe anyway; the outcome re-arms or clears suppression as usual.
+    /// <paramref name="bypassSuppression"/> to probe anyway; a change-signalled sync bypasses only the
+    /// customer-level entry (<paramref name="bypassCustomerSuppression"/>). The outcome re-arms or clears
+    /// suppression as usual.
     /// </summary>
     private async Task<RemoteResult> FetchBudgetsAsync(
-        Guid companyInstallationId, string providerUserId, bool bypassSuppression, CancellationToken cancellationToken)
+        Guid companyInstallationId, string providerUserId, bool bypassSuppression, bool bypassCustomerSuppression,
+        CancellationToken cancellationToken)
     {
         var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
         if (!bypassSuppression &&
             BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
             return skipped;
         var customerKey = (companyInstallationId, providerUserId);
-        if (!bypassSuppression &&
+        if (!bypassCustomerSuppression &&
             CustomerBudgetsSuppressedUntil.TryGetValue(customerKey, out var customerUntil) && clock.GetUtcNow() < customerUntil)
             return skipped;
 
