@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -22,6 +23,14 @@ public sealed class AdminCustomerSyncService(
     // Bounded lock storage; worker and admin refresh share a gate for each customer.
     private static readonly SemaphoreSlim[] CustomerGates = Enumerable.Range(0, 256)
         .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    // Companies whose platform tenant answered "EqualsMoney is not enabled" -> no budgets calls until this instant.
+    private static readonly ConcurrentDictionary<Guid, DateTimeOffset> BudgetsSuppressedUntil = new();
+
+    private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
+    private const string EqualsNoCredentialsMessage = "EqualsMoney credentials not configured";
+
+    internal static void ResetBudgetsSuppression() => BudgetsSuppressedUntil.Clear();
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -180,9 +189,7 @@ public sealed class AdminCustomerSyncService(
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
-        var budgetsTask = FetchAsync(
-            $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
-            cancellationToken);
+        var budgetsTask = FetchBudgetsAsync(companyInstallationId, providerUserId, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
@@ -553,6 +560,43 @@ public sealed class AdminCustomerSyncService(
     internal static IReadOnlyList<AdminTransaction> ClassifyTransactions(JsonElement? document) =>
         Items(document).Select(AdminTransactionClassifier.Classify).OfType<AdminTransaction>().ToList();
 
+    /// <summary>
+    /// Budgets only exist for tenants with Equals Money. When the platform says the whole company has no Equals
+    /// (404 "not enabled" / "credentials not configured", not a per-user 404) or the local flag is off, stop asking
+    /// for every other customer until the re-probe interval passes. A skipped call yields the same 404 result the
+    /// platform would, so projection and error joining are unchanged.
+    /// </summary>
+    private async Task<RemoteResult> FetchBudgetsAsync(
+        Guid companyInstallationId, string providerUserId, CancellationToken cancellationToken)
+    {
+        var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
+        if (!settings.EqualsMoneyEnabled) return skipped;
+        if (BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
+            return skipped;
+
+        var result = await FetchAsync(
+            $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
+            cancellationToken);
+        if (IsCompanyLevelEqualsUnavailable(result))
+        {
+            BudgetsSuppressedUntil[companyInstallationId] = clock.GetUtcNow() + settings.BudgetsReprobeInterval;
+            logger.LogInformation(
+                "Equals Money is not enabled for company {CompanyInstallationId}; skipping budgets for {Interval}.",
+                companyInstallationId, settings.BudgetsReprobeInterval);
+        }
+        else
+        {
+            BudgetsSuppressedUntil.TryRemove(companyInstallationId, out _);
+        }
+        return result;
+    }
+
+    // The platform uses code NOT_FOUND for every 404 here; only the message tells company-level from user-level.
+    private static bool IsCompanyLevelEqualsUnavailable(RemoteResult result) =>
+        result.StatusCode == 404 && result.Detail is { } detail &&
+        (detail.Contains(EqualsNotEnabledMessage, StringComparison.OrdinalIgnoreCase) ||
+         detail.Contains(EqualsNoCredentialsMessage, StringComparison.OrdinalIgnoreCase));
+
     private async Task<RemoteResult> FetchAsync(
         string path,
         CancellationToken cancellationToken,
@@ -574,7 +618,8 @@ public sealed class AdminCustomerSyncService(
                 : new RemoteResult(
                     null,
                     result.Error?.Message ?? "Refresh failed.",
-                    result.Error?.StatusCode);
+                    result.Error?.StatusCode,
+                    result.Error?.Detail);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -935,7 +980,7 @@ public sealed class AdminCustomerSyncService(
     private static bool IsActionableOptionalFailure(int? statusCode) =>
         statusCode is null or 401 or 403 or 429 or >= 500;
 
-    private sealed record RemoteResult(JsonElement? Value, string? Error, int? StatusCode);
+    private sealed record RemoteResult(JsonElement? Value, string? Error, int? StatusCode, string? Detail = null);
 
     internal sealed record NormalizedAccount(
         string Reference,

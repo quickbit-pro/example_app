@@ -185,6 +185,77 @@ public sealed class AdminCustomerSyncTests
         Assert.Null(snapshot.LastSyncError);
     }
 
+    private const string CompanyNotEnabled =
+        """{"message":"EqualsMoney is not enabled for the authenticated company","code":"NOT_FOUND","status":404}""";
+
+    [Fact]
+    public async Task CompanyLevelEqualsNotEnabled_SuppressesBudgetsForOtherCustomers()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Single(hoppa.BudgetRequests);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Single(hoppa.BudgetRequests);
+        // Rest of the sync is unaffected: accounts still project, no error recorded.
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == second);
+        Assert.Equal(1, snapshot.AccountCount);
+        Assert.Null(snapshot.LastSyncError);
+    }
+
+    [Fact]
+    public async Task UserLevelBudgets404_DoesNotSuppressNextCustomer()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var hoppa = new FakeHoppa { MissingBudgets = true,
+            MissingBudgetsDetail = """{"message":"EqualsMoney account link not found for user 101","code":"NOT_FOUND","status":404}""" };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task BudgetsAreRequestedAgainAfterReprobeInterval_AndSuppressionClearsOnSuccess()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        clock.Advance(359);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(2); // past the 6 hour default
+        hoppa.MissingBudgets = false; // Equals got enabled on the platform
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count); // suppression cleared
+    }
+
+    [Fact]
+    public async Task DisabledEqualsFlagSkipsBudgetsEntirely()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var hoppa = new FakeHoppa();
+        var service = new AdminCustomerSyncService(db, hoppa, NullLogger<AdminCustomerSyncService>.Instance,
+            Options.Create(new AdminCustomerSyncOptions { EqualsMoneyEnabled = false }), new TestClock());
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Empty(hoppa.BudgetRequests);
+        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount);
+    }
+
     [Fact]
     public async Task SignedWebhookInvalidatesOnlyItsCustomer_AndKeepsRetrySchedule()
     {
@@ -264,6 +335,8 @@ public sealed class AdminCustomerSyncTests
         public int DiscoveryCalls;
         public int? FailureStatus;
         public bool MissingBudgets;
+        public string? MissingBudgetsDetail;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> BudgetRequests = new();
         public TaskCompletionSource? Started;
         public TaskCompletionSource? Release;
 
@@ -276,8 +349,9 @@ public sealed class AdminCustomerSyncTests
                 if (Release is not null) await Release.Task.WaitAsync(cancellationToken);
             }
             if (request.Path == "/api/v2/users") Interlocked.Increment(ref DiscoveryCalls);
+            if (request.Path.EndsWith("/budgets")) BudgetRequests.Enqueue(request.Path);
             if (MissingBudgets && request.Path.EndsWith("/budgets"))
-                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404));
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404, MissingBudgetsDetail));
             if (FailureStatus is { } status)
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.failure", "Unavailable", status));
             var body = request.Path switch
