@@ -237,6 +237,57 @@ public sealed class AdminCustomerSyncTests
         Assert.Equal(2, hoppa.BudgetRequests.Count);
     }
 
+    private const string UserLinkMissing =
+        """{"message":"EqualsMoney account link not found for user 101","code":"NOT_FOUND","status":404}""";
+
+    [Fact]
+    public async Task CustomerWithoutEqualsLink_IsNotAskedForBudgetsAgainUntilReprobe_OthersStillAre()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, first, default, bypassBudgetsSuppression: false);
+        Assert.Single(hoppa.BudgetRequests); // skipped, not re-asked
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == first);
+        Assert.Equal(1, snapshot.AccountCount); // accounts still projected from banking/accounts
+        Assert.Contains("EUR", snapshot.BalanceSummaryJson);
+        Assert.Null(snapshot.LastSyncError);
+
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // other customers unaffected
+
+        clock.Advance(360);
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count); // re-probed after the interval
+    }
+
+    [Fact]
+    public async Task CustomerLevelSuppression_ClearsWhenCustomerGetsBudgets_AndIsBypassedByForcedRefresh()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        hoppa.MissingBudgets = false; // customer got an Equals account
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: true);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // bypass probes despite suppression, success clears it
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
     [Fact]
     public async Task BudgetsAreReprobedAfterInterval_AndSuccessfulProbeClearsSuppressionForOtherCustomers()
     {

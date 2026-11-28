@@ -27,10 +27,20 @@ public sealed class AdminCustomerSyncService(
     // Companies whose platform tenant answered "EqualsMoney is not enabled" -> no budgets calls until this instant.
     private static readonly ConcurrentDictionary<Guid, DateTimeOffset> BudgetsSuppressedUntil = new();
 
+    // Customers the platform said have no Equals Money account link -> no budgets calls until this instant.
+    // Keyed by (company installation, provider user id); bounded so a huge tenant cannot grow it without limit.
+    private static readonly ConcurrentDictionary<(Guid Installation, string ProviderUserId), DateTimeOffset> CustomerBudgetsSuppressedUntil = new();
+    private const int MaxCustomerBudgetsSuppressions = 50_000;
+
+    private const string EqualsAccountLinkMissingMessage = "EqualsMoney account link not found for user";
     private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
     private const string EqualsNoCredentialsMessage = "EqualsMoney credentials not configured";
 
-    internal static void ResetBudgetsSuppression() => BudgetsSuppressedUntil.Clear();
+    internal static void ResetBudgetsSuppression()
+    {
+        BudgetsSuppressedUntil.Clear();
+        CustomerBudgetsSuppressedUntil.Clear();
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -579,6 +589,10 @@ public sealed class AdminCustomerSyncService(
         if (!bypassSuppression &&
             BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
             return skipped;
+        var customerKey = (companyInstallationId, providerUserId);
+        if (!bypassSuppression &&
+            CustomerBudgetsSuppressedUntil.TryGetValue(customerKey, out var customerUntil) && clock.GetUtcNow() < customerUntil)
+            return skipped;
 
         var result = await FetchAsync(
             $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
@@ -594,8 +608,35 @@ public sealed class AdminCustomerSyncService(
         {
             BudgetsSuppressedUntil.TryRemove(companyInstallationId, out _);
         }
+        RememberCustomerBudgetsOutcome(customerKey, result);
         return result;
     }
+
+    // detailed-status cannot reliably say "no Equals account" (the platform also resolves budgets from legacy
+    // account link rows it does not expose there), so the platform's own per-user 404 is what we learn from.
+    // Any other outcome clears the entry; the entry expires after the same re-probe interval as the company one.
+    private void RememberCustomerBudgetsOutcome((Guid, string) key, RemoteResult result)
+    {
+        if (!IsCustomerLevelEqualsLinkMissing(result))
+        {
+            CustomerBudgetsSuppressedUntil.TryRemove(key, out _);
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions)
+        {
+            foreach (var entry in CustomerBudgetsSuppressedUntil.Where(entry => entry.Value <= now).ToList())
+                CustomerBudgetsSuppressedUntil.TryRemove(entry.Key, out _);
+            if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions && !CustomerBudgetsSuppressedUntil.ContainsKey(key))
+                return; // full: keep probing this customer rather than grow without bound
+        }
+        CustomerBudgetsSuppressedUntil[key] = now + settings.BudgetsReprobeInterval;
+    }
+
+    private static bool IsCustomerLevelEqualsLinkMissing(RemoteResult result) =>
+        result.StatusCode == 404 && result.Detail is { } detail &&
+        detail.Contains(EqualsAccountLinkMissingMessage, StringComparison.OrdinalIgnoreCase);
 
     // The platform uses code NOT_FOUND for every 404 here; only the message tells company-level from user-level.
     private static bool IsCompanyLevelEqualsUnavailable(RemoteResult result) =>
