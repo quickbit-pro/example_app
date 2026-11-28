@@ -16,12 +16,15 @@ public sealed class AdminCardRefreshTests
     private sealed class RecordingSync : IAdminCustomerSyncService
     {
         public List<Guid> Synced { get; } = [];
+        public List<Guid> Bypassed { get; } = [];
         public Guid? Failing { get; set; }
         public Task SyncCompanyAsync(Guid companyInstallationId, CancellationToken cancellationToken) => Task.CompletedTask;
-        public Task<bool> SyncCustomerAsync(Guid companyInstallationId, Guid userId, CancellationToken cancellationToken)
+        public Task<bool> SyncCustomerAsync(Guid companyInstallationId, Guid userId, CancellationToken cancellationToken,
+            bool bypassBudgetsSuppression = false)
         {
             if (userId == Failing) throw new HttpRequestException("provider down");
             Synced.Add(userId);
+            if (bypassBudgetsSuppression) Bypassed.Add(userId);
             return Task.FromResult(true);
         }
     }
@@ -41,6 +44,7 @@ public sealed class AdminCardRefreshTests
 
         var first = Assert.IsType<OkObjectResult>(await Controller(db, company, sync).RefreshCards(null, 2, CancellationToken.None));
         Assert.Equal([neverSynced, oldHolder], sync.Synced);
+        Assert.Empty(sync.Bypassed); // bulk refresh must not bypass the budgets suppression
         var body = Body(first);
         Assert.Equal(2, body.refreshed); Assert.Equal(0, body.failed); Assert.Equal(1, body.remaining);
 
@@ -60,6 +64,7 @@ public sealed class AdminCardRefreshTests
         var sync = new RecordingSync();
         Assert.IsType<OkObjectResult>(await Controller(db, company, sync).RefreshCards(holder, null, CancellationToken.None));
         Assert.Equal([holder], sync.Synced);
+        Assert.Equal([holder], sync.Bypassed); // single-customer refresh probes budgets
     }
 
     private static (int refreshed, int failed, int remaining) Body(OkObjectResult result)

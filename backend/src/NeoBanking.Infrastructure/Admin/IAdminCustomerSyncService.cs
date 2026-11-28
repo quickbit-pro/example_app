@@ -7,5 +7,6 @@ public interface IAdminCustomerSyncService
     Task<bool> SyncCustomerAsync(
         Guid companyInstallationId,
         Guid userId,
-        CancellationToken cancellationToken);
+        CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false);
 }

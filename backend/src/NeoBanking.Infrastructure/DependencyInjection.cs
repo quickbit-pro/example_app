@@ -39,9 +39,6 @@ public static class DependencyInjection
         services.AddMarketData(configuration);
         services.AddTransactionalEmail(configuration);
         services.Configure<AdminCustomerSyncOptions>(configuration.GetSection(AdminCustomerSyncOptions.SectionName));
-        // Same flag the API reads via CompanyOptions; read from configuration to avoid an Infrastructure -> Api reference.
-        services.PostConfigure<AdminCustomerSyncOptions>(options =>
-            options.EqualsMoneyEnabled = configuration.GetValue<bool?>("Company:Features:EqualsMoneyEnabled") ?? true);
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<IAdminCustomerSyncService, AdminCustomerSyncService>();
 

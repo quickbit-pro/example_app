@@ -8,8 +8,6 @@ public sealed class AdminCustomerSyncOptions
     public int MaxBackoffMinutes { get; set; } = 60;
 
     public int BudgetsReprobeMinutes { get; set; } = 360;
-    /// <summary>Mirrors Company:Features:EqualsMoneyEnabled (set in DI); false skips budgets entirely.</summary>
-    public bool EqualsMoneyEnabled { get; set; } = true;
 
     public TimeSpan BudgetsReprobeInterval => TimeSpan.FromMinutes(Math.Clamp(BudgetsReprobeMinutes, 1, 10080));
     public TimeSpan RefreshInterval => TimeSpan.FromMinutes(Math.Clamp(RefreshMinutes, 1, 1440));

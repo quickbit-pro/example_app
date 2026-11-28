@@ -68,24 +68,29 @@ public sealed class AdminCustomerSyncService(
         }
     }
 
-    public Task<bool> SyncCustomerAsync(Guid companyInstallationId, Guid userId, CancellationToken cancellationToken) =>
-        SyncCustomerCoreAsync(companyInstallationId, userId, force: true, cancellationToken);
+    public Task<bool> SyncCustomerAsync(
+        Guid companyInstallationId, Guid userId, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false) =>
+        SyncCustomerCoreAsync(companyInstallationId, userId, force: true, cancellationToken, bypassBudgetsSuppression);
 
     private async Task<bool> SyncCustomerCoreAsync(
-        Guid companyInstallationId, Guid userId, bool force, CancellationToken cancellationToken)
+        Guid companyInstallationId, Guid userId, bool force, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false)
     {
         var requestedAt = clock.GetUtcNow();
         var gate = CustomerGates[(uint)HashCode.Combine(companyInstallationId, userId) % CustomerGates.Length];
         await gate.WaitAsync(cancellationToken);
         try
         {
-            return await SyncCustomerLockedAsync(companyInstallationId, userId, force, requestedAt, cancellationToken);
+            return await SyncCustomerLockedAsync(
+                companyInstallationId, userId, force, requestedAt, cancellationToken, bypassBudgetsSuppression);
         }
         finally { gate.Release(); }
     }
 
     private async Task<bool> SyncCustomerLockedAsync(
-        Guid companyInstallationId, Guid userId, bool force, DateTimeOffset requestedAt, CancellationToken cancellationToken)
+        Guid companyInstallationId, Guid userId, bool force, DateTimeOffset requestedAt, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false)
     {
         var user = await dbContext.Users
             .Include(candidate => candidate.AdminProfile)
@@ -189,7 +194,7 @@ public sealed class AdminCustomerSyncService(
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
-        var budgetsTask = FetchBudgetsAsync(companyInstallationId, providerUserId, cancellationToken);
+        var budgetsTask = FetchBudgetsAsync(companyInstallationId, providerUserId, bypassBudgetsSuppression, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
@@ -562,16 +567,17 @@ public sealed class AdminCustomerSyncService(
 
     /// <summary>
     /// Budgets only exist for tenants with Equals Money. When the platform says the whole company has no Equals
-    /// (404 "not enabled" / "credentials not configured", not a per-user 404) or the local flag is off, stop asking
-    /// for every other customer until the re-probe interval passes. A skipped call yields the same 404 result the
-    /// platform would, so projection and error joining are unchanged.
+    /// (404 "not enabled" / "credentials not configured", not a per-user 404), stop asking for every other
+    /// customer until the re-probe interval passes. A skipped call yields the same 404 result the platform would,
+    /// so projection and error joining are unchanged. An explicit single-customer admin refresh passes
+    /// <paramref name="bypassSuppression"/> to probe anyway; the outcome re-arms or clears suppression as usual.
     /// </summary>
     private async Task<RemoteResult> FetchBudgetsAsync(
-        Guid companyInstallationId, string providerUserId, CancellationToken cancellationToken)
+        Guid companyInstallationId, string providerUserId, bool bypassSuppression, CancellationToken cancellationToken)
     {
         var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
-        if (!settings.EqualsMoneyEnabled) return skipped;
-        if (BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
+        if (!bypassSuppression &&
+            BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
             return skipped;
 
         var result = await FetchAsync(

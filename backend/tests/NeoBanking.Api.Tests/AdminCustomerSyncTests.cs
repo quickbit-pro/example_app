@@ -188,13 +188,18 @@ public sealed class AdminCustomerSyncTests
     private const string CompanyNotEnabled =
         """{"message":"EqualsMoney is not enabled for the authenticated company","code":"NOT_FOUND","status":404}""";
 
-    [Fact]
-    public async Task CompanyLevelEqualsNotEnabled_SuppressesBudgetsForOtherCustomers()
+    private const string CompanyNoCredentials =
+        """{"message":"EqualsMoney credentials not configured","code":"NOT_FOUND","status":404}""";
+
+    [Theory]
+    [InlineData(CompanyNotEnabled)]
+    [InlineData(CompanyNoCredentials)]
+    public async Task CompanyLevelEqualsUnavailable_SuppressesBudgetsForOtherCustomers(string detail)
     {
         await using var db = Database();
         var (company, first) = await Seed(db);
         var second = await AddUser(db, company, "202");
-        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = detail };
         var service = Service(db, hoppa, new TestClock());
         await service.SyncCustomerAsync(company, first, default);
         Assert.Single(hoppa.BudgetRequests);
@@ -204,6 +209,18 @@ public sealed class AdminCustomerSyncTests
         var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == second);
         Assert.Equal(1, snapshot.AccountCount);
         Assert.Null(snapshot.LastSyncError);
+    }
+
+    [Fact]
+    public async Task WithNothingSuppressed_BudgetsAreRequestedAndProjected()
+    {
+        // Replaces the removed local-flag test: no local flag gates budgets, only learned platform suppression.
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var hoppa = new FakeHoppa();
+        await Service(db, hoppa, new TestClock()).SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount);
     }
 
     [Fact]
@@ -221,7 +238,7 @@ public sealed class AdminCustomerSyncTests
     }
 
     [Fact]
-    public async Task BudgetsAreRequestedAgainAfterReprobeInterval_AndSuppressionClearsOnSuccess()
+    public async Task BudgetsAreReprobedAfterInterval_AndSuccessfulProbeClearsSuppressionForOtherCustomers()
     {
         await using var db = Database();
         var (company, first) = await Seed(db);
@@ -244,16 +261,40 @@ public sealed class AdminCustomerSyncTests
     }
 
     [Fact]
-    public async Task DisabledEqualsFlagSkipsBudgetsEntirely()
+    public async Task ReprobeThatStillGetsCompanyLevel404_ReArmsSuppression()
     {
         await using var db = Database();
-        var (company, user) = await Seed(db);
-        var hoppa = new FakeHoppa();
-        var service = new AdminCustomerSyncService(db, hoppa, NullLogger<AdminCustomerSyncService>.Instance,
-            Options.Create(new AdminCustomerSyncOptions { EqualsMoneyEnabled = false }), new TestClock());
-        await service.SyncCustomerAsync(company, user, default);
-        Assert.Empty(hoppa.BudgetRequests);
-        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount);
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        clock.Advance(361);
+        await service.SyncCustomerAsync(company, second, default); // re-probe, still not enabled
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // re-armed: no new request
+    }
+
+    [Fact]
+    public async Task ForcedSingleCustomerRefresh_ProbesDespiteSuppression_AndReArmsOnCompanyLevel404()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default); // arms suppression
+        Assert.Single(hoppa.BudgetRequests);
+
+        // Single-customer admin refresh bypasses the suppression window.
+        await service.SyncCustomerAsync(company, second, default, bypassBudgetsSuppression: true);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // probed despite suppression
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // still armed after the forced probe's company-level 404
     }
 
     [Fact]
