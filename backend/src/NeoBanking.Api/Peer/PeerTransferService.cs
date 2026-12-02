@@ -376,87 +376,96 @@ public sealed class PeerTransferService(
         if (outflowError is not null)
             return ApplicationResult<PeerTransfer>.Failure(outflowError);
 
-        dbContext.PeerTransfers.Add(transfer);
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var debit = await ProviderTransferAsync(
-            "user-to-master",
-            senderProviderId,
-            amount + pricing.FeeAmount,
-            currency,
-            Describe($"Sent to {Trim(recipientFirst, recipientLast)}", trimmedNote),
-            transfer.ExternalReferenceId,
-            "peer.send.debit_failed",
-            "We could not take the money from your account.",
-            cancellationToken);
-        if (!debit.Succeeded)
+        var mandates = new PeerPaymentMandates(proxyHoppa, logger);
+        var authorization = await mandates.PrepareAsync(senderProviderId, amount + pricing.FeeAmount,
+            currency, transfer.ExternalReferenceId, cancellationToken);
+        if (authorization.Error is not null)
+            return ApplicationResult<PeerTransfer>.Failure(authorization.Error);
+        try
         {
-            transfer.Status = "failed";
-            transfer.ErrorCode = debit.Error!.Code;
-            transfer.ErrorMessage = Truncate(debit.Error.Message, 500);
+            dbContext.PeerTransfers.Add(transfer);
             await dbContext.SaveChangesAsync(cancellationToken);
-            return ApplicationResult<PeerTransfer>.Failure(debit.Error);
-        }
 
-        transfer.DebitTransferId = debit.TransferId;
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var credit = await ProviderTransferAsync(
-            "master-to-user",
-            recipientProviderId,
-            amount,
-            currency,
-            Describe($"From {Trim(senderFirst, senderLast)}", trimmedNote),
-            transfer.ExternalReferenceId,
-            "peer.send.credit_failed",
-            "The money left your account but could not be delivered.",
-            cancellationToken);
-        if (!credit.Succeeded)
-        {
-            logger.LogError(
-                "Peer transfer {TransferId} credit failed after debit {DebitId}: {Code} {Message}",
-                transfer.Id, transfer.DebitTransferId, credit.Error!.Code, credit.Error.Message);
-            var refund = await ProviderTransferAsync(
-                "master-to-user",
+            var debit = await ProviderTransferAsync(
+                "user-to-master",
                 senderProviderId,
                 amount + pricing.FeeAmount,
                 currency,
-                $"Refund of failed transfer to {Trim(recipientFirst, recipientLast)}",
-                $"{transfer.ExternalReferenceId}_refund",
-                "peer.send.refund_failed",
-                "Refund failed.",
+                Describe($"Sent to {Trim(recipientFirst, recipientLast)}", trimmedNote),
+                transfer.ExternalReferenceId,
+                "peer.send.debit_failed",
+                "We could not take the money from your account.",
                 cancellationToken);
-            transfer.Status = refund.Succeeded ? "refunded" : "needs_attention";
-            transfer.RefundTransferId = refund.TransferId;
-            transfer.ErrorCode = credit.Error.Code;
-            transfer.ErrorMessage = Truncate(credit.Error.Message, 500);
-            await dbContext.SaveChangesAsync(cancellationToken);
-            return Fail<PeerTransfer>(
-                credit.Error.Code,
-                refund.Succeeded
-                    ? "The recipient could not be credited, so the money was returned to your account."
-                    : "The recipient could not be credited. Our support team has been notified and will restore your balance.",
-                StatusCodes.Status502BadGateway,
-                credit.Error.Detail);
-        }
+            if (!debit.Succeeded)
+            {
+                transfer.Status = "failed";
+                transfer.ErrorCode = debit.Error!.Code;
+                transfer.ErrorMessage = Truncate(debit.Error.Message, 500);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return ApplicationResult<PeerTransfer>.Failure(debit.Error);
+            }
 
-        transfer.CreditTransferId = credit.TransferId;
-        transfer.Status = "completed";
-        transfer.CompletedAt = DateTimeOffset.UtcNow;
-        await pushOutbox.EnqueueAsync(
-            companyId,
-            recipientId,
-            $"peer-transfer:{transfer.Id}",
-            "peer_transfer.received",
-            new UserPushMessage(
-                "Money received",
-                $"{Trim(senderFirst, senderLast)} sent you {FormatMoney(amount, currency)}" + (trimmedNote is null ? "." : $" · {trimmedNote}"),
-                PeerRoute,
-                new Dictionary<string, string> { ["transferId"] = transfer.Id.ToString() }),
-            transfer.CompletedAt.Value,
-            cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return ApplicationResult<PeerTransfer>.Success(transfer);
+            transfer.DebitTransferId = debit.TransferId;
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            var credit = await ProviderTransferAsync(
+                "master-to-user",
+                recipientProviderId,
+                amount,
+                currency,
+                Describe($"From {Trim(senderFirst, senderLast)}", trimmedNote),
+                transfer.ExternalReferenceId,
+                "peer.send.credit_failed",
+                "The money left your account but could not be delivered.",
+                cancellationToken);
+            if (!credit.Succeeded)
+            {
+                logger.LogError(
+                    "Peer transfer {TransferId} credit failed after debit {DebitId}: {Code} {Message}",
+                    transfer.Id, transfer.DebitTransferId, credit.Error!.Code, credit.Error.Message);
+                var refund = await ProviderTransferAsync(
+                    "master-to-user",
+                    senderProviderId,
+                    amount + pricing.FeeAmount,
+                    currency,
+                    $"Refund of failed transfer to {Trim(recipientFirst, recipientLast)}",
+                    $"{transfer.ExternalReferenceId}_refund",
+                    "peer.send.refund_failed",
+                    "Refund failed.",
+                    cancellationToken);
+                transfer.Status = refund.Succeeded ? "refunded" : "needs_attention";
+                transfer.RefundTransferId = refund.TransferId;
+                transfer.ErrorCode = credit.Error.Code;
+                transfer.ErrorMessage = Truncate(credit.Error.Message, 500);
+                await dbContext.SaveChangesAsync(cancellationToken);
+                return Fail<PeerTransfer>(
+                    credit.Error.Code,
+                    refund.Succeeded
+                        ? "The recipient could not be credited, so the money was returned to your account."
+                        : "The recipient could not be credited. Our support team has been notified and will restore your balance.",
+                    StatusCodes.Status502BadGateway,
+                    credit.Error.Detail);
+            }
+
+            transfer.CreditTransferId = credit.TransferId;
+            transfer.Status = "completed";
+            transfer.CompletedAt = DateTimeOffset.UtcNow;
+            await pushOutbox.EnqueueAsync(
+                companyId,
+                recipientId,
+                $"peer-transfer:{transfer.Id}",
+                "peer_transfer.received",
+                new UserPushMessage(
+                    "Money received",
+                    $"{Trim(senderFirst, senderLast)} sent you {FormatMoney(amount, currency)}" + (trimmedNote is null ? "." : $" · {trimmedNote}"),
+                    PeerRoute,
+                    new Dictionary<string, string> { ["transferId"] = transfer.Id.ToString() }),
+                transfer.CompletedAt.Value,
+                cancellationToken);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return ApplicationResult<PeerTransfer>.Success(transfer);
+        }
+        finally { await mandates.ReleaseAsync(authorization.CreatedId); }
     }
 
     private sealed record ProviderTransferOutcome(bool Succeeded, string? TransferId, ApplicationError? Error);
@@ -530,6 +539,14 @@ public sealed class PeerTransferService(
                     "peer.send.outflows_disabled",
                     "Transfers are temporarily unavailable. No money was taken from your account. Please try again later.",
                     StatusCodes.Status409Conflict));
+            // Exact pre-debit rejection: nothing was created or debited at the provider.
+            // Generic 401s, timeouts and other failures are never treated as safe.
+            if (leg == "user-to-master" && error.StatusCode == StatusCodes.Status401Unauthorized &&
+                IsMissingPaymentMandate(error.Detail))
+                return new ProviderTransferOutcome(false, null, new ApplicationError(
+                    "peer.send.mandate_required",
+                    "Payment authorization was rejected. No money was taken. Please try again.",
+                    StatusCodes.Status422UnprocessableEntity));
             return new ProviderTransferOutcome(
                 false,
                 null,
@@ -1163,6 +1180,19 @@ public sealed class PeerTransferService(
         StatusCodes.Status429TooManyRequests => StatusCodes.Status429TooManyRequests,
         _ => StatusCodes.Status502BadGateway
     };
+
+    private static bool IsMissingPaymentMandate(string? detail)
+    {
+        if (string.IsNullOrWhiteSpace(detail)) return false;
+        try
+        {
+            using var document = JsonDocument.Parse(detail);
+            return ReadString(document.RootElement, "code", "Code") == "UNAUTHORIZED_TRANSFER" &&
+                ReadString(document.RootElement, "message", "Message") ==
+                    "Active payment mandate for user not found or not for this merchant.";
+        }
+        catch (JsonException) { return false; }
+    }
 
     private static string? ProviderErrorCode(string? detail)
     {

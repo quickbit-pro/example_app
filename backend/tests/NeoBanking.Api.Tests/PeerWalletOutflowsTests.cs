@@ -123,6 +123,15 @@ public class PeerWalletOutflowsTests
                         JsonSerializer.SerializeToElement(new { walletOutflowsEnabled = setting == "true" })))
                 };
             }
+            if (command.UpstreamPath.StartsWith("/api/v2/payments/mandates", StringComparison.Ordinal))
+            {
+                // A valid active mandate already exists, so no temporary one is created.
+                return Task.FromResult(ApplicationResult<JsonElement?>.Success(JsonSerializer.SerializeToElement(new
+                {
+                    total = 1,
+                    mandates = new[] { new { id = 700, userId = 101, currency = "USD", status = "ACTIVE", maxAmount = "1000000" } }
+                })));
+            }
             if (command.UpstreamPath == "/api/v2/transfers/user-to-master" && DebitRefusal is not null)
             {
                 return Task.FromResult(ApplicationResult<JsonElement?>.Failure(
