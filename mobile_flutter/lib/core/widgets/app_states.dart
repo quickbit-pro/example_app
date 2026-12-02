@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:mobile_flutter/core/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:dio/dio.dart';
@@ -189,8 +191,14 @@ String _friendlyErrorMessage(Object error) {
     if (status == 401) {
       return 'Your session has expired. Sign in again to continue.';
     }
-    if (status == 403) return 'You do not have access to this action yet.';
-    if (status == 404) return 'We could not find that information.';
+    if (status == 403) {
+      return _safeResponseMessage(error.response?.data) ??
+          'You do not have access to this action yet.';
+    }
+    if (status == 404) {
+      return _safeResponseMessage(error.response?.data) ??
+          'We could not find that information.';
+    }
     if (status == 409) {
       // Conflicts usually carry a specific instruction (e.g. "sign in or
       // connect your account"); fall back to the generic text otherwise.
@@ -216,27 +224,18 @@ String _friendlyErrorMessage(Object error) {
     return 'Please check your connection and try again.';
   }
 
-  final lower = raw.toLowerCase();
-  if (lower.contains('socketexception') ||
-      lower.contains('connection') ||
-      lower.contains('timeout')) {
+  // Transport failures only: never classify by substrings of a message
+  // somebody wrote ("Beneficiary not found", "Invalid connection id").
+  if (error is TimeoutException ||
+      RegExp(r'^(SocketException|HandshakeException|ClientException|'
+              r'TimeoutException)\b')
+          .hasMatch(raw)) {
     return 'We could not reach the service. Check your connection and try again.';
-  }
-  if (lower.contains('401') || lower.contains('unauthorized')) {
-    return 'Your session has expired. Sign in again to continue.';
-  }
-  if (lower.contains('403') || lower.contains('forbidden')) {
-    return 'You do not have access to this action yet.';
-  }
-  if (lower.contains('404') || lower.contains('not found')) {
-    return 'We could not find that information.';
-  }
-  if (lower.contains('500') || lower.contains('502') || lower.contains('503')) {
-    return 'The service is temporarily unavailable. Try again shortly.';
   }
 
   final cleaned = raw
-      .replaceFirst(RegExp(r'^(Exception|DioException)\s*:\s*'), '')
+      .replaceFirst(
+          RegExp(r'^(Exception|DioException|Bad state)\s*:\s*'), '')
       .replaceAll(RegExp(r'https?://\S+'), 'the service');
   if (!cleaned.contains('{') &&
       !cleaned.contains('[') &&
@@ -247,20 +246,35 @@ String _friendlyErrorMessage(Object error) {
   return 'We could not complete that request. Please try again.';
 }
 
-String? _safeResponseMessage(Object? data) {
+/// A short human message from an API error body, or null when there is none.
+///
+/// Reads `title`, `message`, then `detail` (RFC 7807 `title` is the human text;
+/// `detail` is often the platform's raw response body) and never returns text
+/// that looks like structured data.
+String? serverErrorMessage(Object? data, {int maxLength = 220}) {
   if (data is! Map) return null;
-  for (final key in const ['message', 'Message', 'title', 'Title']) {
-    final value = data[key]?.toString().trim();
-    if (value != null &&
-        value.isNotEmpty &&
-        value.length <= 220 &&
-        !value.contains('{') &&
-        !value.contains('[')) {
-      return value;
+  for (final key in const [
+    'title',
+    'Title',
+    'message',
+    'Message',
+    'detail',
+    'Detail',
+  ]) {
+    final value = data[key];
+    if (value is! String) continue;
+    final text = value.trim();
+    if (text.isNotEmpty &&
+        text.length <= maxLength &&
+        !text.contains('{') &&
+        !text.contains('[')) {
+      return text;
     }
   }
   return null;
 }
+
+String? _safeResponseMessage(Object? data) => serverErrorMessage(data);
 
 String friendlyStatus(String value) {
   final normalized = value.trim().replaceAll('_', ' ').replaceAll('-', ' ');

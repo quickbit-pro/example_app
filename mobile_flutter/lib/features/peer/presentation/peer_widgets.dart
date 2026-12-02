@@ -29,15 +29,8 @@ String peerMoney(String currency, double amount) {
 /// beat the generic copy when the API sent one.
 String peerErrorText(Object error) {
   if (error is DioException) {
-    final data = error.response?.data;
-    if (data is Map) {
-      for (final key in const ['detail', 'message', 'title']) {
-        final value = data[key];
-        if (value is String && value.trim().isNotEmpty && value.length < 300) {
-          return value.trim();
-        }
-      }
-    }
+    final message = serverErrorMessage(error.response?.data, maxLength: 299);
+    if (message != null) return message;
   }
   return friendlyErrorMessage(error);
 }

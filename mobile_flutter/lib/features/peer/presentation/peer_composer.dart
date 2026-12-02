@@ -270,6 +270,9 @@ class _PeerComposerState extends ConsumerState<PeerComposer> {
       });
     } catch (error) {
       if (!mounted) return;
+      // The backend can fail after debiting (credit leg failed, then refund or
+      // needs-attention), so balances must be reloaded, not just the fee.
+      invalidatePeerData(ref);
       _toast(peerErrorText(error));
       unawaited(_refreshFee());
     } finally {

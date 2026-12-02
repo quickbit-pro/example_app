@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/auth_token_provider.dart';
 import '../../../core/documents/document_api.dart';
+import '../../../core/widgets/app_states.dart';
 import '../data/transaction_documents_api.dart';
 import '../data/invoice_picker.dart';
 export '../data/invoice_picker.dart';
@@ -95,10 +96,10 @@ class _TransactionInvoicesState extends ConsumerState<TransactionInvoices> {
 
   String _error(Object error) {
     if (error is FormatException) return error.message;
-    if (error is DioException && error.response?.data is Map) {
-      final data = error.response!.data as Map;
-      final message = data['message'] ?? data['detail'] ?? data['title'];
-      if (message is String && message.length < 400) return message;
+    if (error is DioException) {
+      final message =
+          serverErrorMessage(error.response?.data, maxLength: 399);
+      if (message != null) return message;
     }
     return 'Could not save the invoice. Please try again.';
   }

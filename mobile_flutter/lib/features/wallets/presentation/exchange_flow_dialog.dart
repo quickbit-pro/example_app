@@ -8,7 +8,10 @@ import '../../../core/models/platform_models.dart';
 import '../../../core/models/banking_models.dart';
 import '../../banking/application/banking_providers.dart';
 import '../../platform/application/platform_providers.dart';
+import '../domain/exchange_idempotency.dart';
 import '../domain/exchange_models.dart';
+import '../../dashboard/data/dashboard_providers.dart'
+    show hoppaDashboardProvider;
 import '../domain/wallet_models.dart';
 import '../domain/exchange_transfer_routes.dart';
 export '../domain/exchange_transfer_routes.dart' show exchangeChainId;
@@ -62,8 +65,8 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
   String? error, actionUrl;
   List<PlatformResource>? refreshedBudgets;
   bool fundingBalanceRefreshFailed = false;
-  String idempotencyKey =
-      'mobile-exchange-${DateTime.now().microsecondsSinceEpoch}';
+  // One key per distinct fund payload; see ExchangeIdempotency.
+  final idempotency = ExchangeIdempotency();
   final scrollController = ScrollController();
   Timer? timer, quoteRefreshTimer;
   bool refreshingQuote = false, quoteRefreshFailed = false, quoteChanged = false;
@@ -487,6 +490,29 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
     }
   }
 
+  bool fundResultDefinitelyUnsent(Map<String, dynamic> result) {
+    final transfer = result['transfer'];
+    return transfer is Map &&
+        transfer['status'] == 'failed' &&
+        (transfer['sourceTransferId'] ?? '').toString().trim().isEmpty &&
+        (transfer['boomFiOrderId'] ?? '').toString().trim().isEmpty &&
+        (result['equalsPaymentId'] ?? '').toString().trim().isEmpty;
+  }
+
+  /// Funding moves money between the Fiat account and the Crypto card, so every
+  /// provider behind those balances (wallets screen, home, exchange panel)
+  /// must reload, not only the exchange lists.
+  void refreshFundingBalances() {
+    ref.invalidate(budgetsProvider);
+    ref.invalidate(dashboardProvider);
+    ref.invalidate(hoppaDashboardProvider);
+    ref.invalidate(userAssetsProvider);
+    ref.invalidate(userWalletsProvider);
+    ref.invalidate(hoppaWalletBalancesProvider);
+    ref.invalidate(hoppaWalletAssetsProvider);
+    ref.invalidate(portfolioEstimateProvider);
+  }
+
   Future<void> confirm() async {
     if (busy ||
         quoteRefreshFailed ||
@@ -507,18 +533,22 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
       busy = true;
       error = null;
     });
+    var refreshedFundingBalances = false;
     try {
       final api = ref.read(mobilePlatformApiProvider);
       Map<String, dynamic> result;
       if (widget.flow == ExchangeFlow.fund) {
-        result = await api.fundExchange({
-          'idempotencyKey': idempotencyKey,
+        final payload = <String, Object?>{
           'sourceBudgetId': budget!.id,
           'fiatCurrency': source!.currency,
           'fiatAmount': double.parse(amount.replaceAll(',', '.')),
           'cryptoCurrency': wallet!.symbol.toUpperCase(),
           'chainId': exchangeChainId(wallet!.network),
           'destinationAddress': wallet!.address
+        };
+        result = await api.fundExchange({
+          'idempotencyKey': idempotency.keyFor(payload),
+          ...payload,
         });
       } else if (widget.flow == ExchangeFlow.withdraw) {
         // A payout may have reached the provider even if its response was lost.
@@ -550,17 +580,20 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
       }
       ref.invalidate(exchangeTransfersProvider);
       ref.invalidate(exchangeOverviewProvider);
+      final unsent = widget.flow == ExchangeFlow.fund &&
+          result['success'] == false &&
+          fundResultDefinitelyUnsent(result);
+      if (widget.flow == ExchangeFlow.fund && !unsent) {
+        refreshedFundingBalances = true;
+        refreshFundingBalances();
+      }
       if (!mounted) return;
       if (widget.flow == ExchangeFlow.fund && result['success'] == false) {
-        final transfer = result['transfer'];
-        final definitelyUnsent = transfer is Map && transfer['status'] == 'failed' &&
-            (transfer['sourceTransferId'] ?? '').toString().trim().isEmpty &&
-            (transfer['boomFiOrderId'] ?? '').toString().trim().isEmpty &&
-            (result['equalsPaymentId'] ?? '').toString().trim().isEmpty;
+        final definitelyUnsent = unsent;
         if (definitelyUnsent) {
           // A saved terminal failure cannot be resubmitted with its old key.
           // Start a new attempt only after the user reviews and confirms again.
-          idempotencyKey = 'mobile-exchange-${DateTime.now().microsecondsSinceEpoch}';
+          idempotency.renew();
         } else {
           submitted = true;
         }
@@ -582,6 +615,13 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
               ? context.tr('Exchange request submitted')
               : exchangeProviderDisplayText(exchangeText(result, 'message')))));
     } catch (e) {
+      // An exception (timeout, lost response) may have reached the provider
+      // after the debit; only a result that proved nothing was sent skips this.
+      if (mounted &&
+          widget.flow == ExchangeFlow.fund &&
+          !refreshedFundingBalances) {
+        refreshFundingBalances();
+      }
       if (mounted) {
         setState(() {
           error = submitted

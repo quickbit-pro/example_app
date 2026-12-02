@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../widgets/app_states.dart';
 
 /// All requirements, evidence purposes and policy versions come from the backend.
 /// Kept identical in the three independently released mobile applications.
@@ -463,11 +464,11 @@ String complianceError(Object error) {
     if (errors is Map) {
       return errors.values.expand((v) => v is List ? v : [v]).join('\n');
     }
-    return (data['detail'] ??
-            data['message'] ??
-            data['error'] ??
-            'Could not save due diligence. Please retry.')
-        .toString();
+    return serverErrorMessage(data, maxLength: 1000) ??
+        (data['error'] is String &&
+                !(data['error'] as String).trimLeft().startsWith('{')
+            ? data['error'] as String
+            : 'Could not save due diligence. Please retry.');
   }
   return error.toString().replaceFirst('Bad state: ', '');
 }
