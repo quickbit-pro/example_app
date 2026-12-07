@@ -88,9 +88,19 @@ void main() {
                   onRefresh: () async {},
                   animateChart: false))));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('onboarding-banking')), findsOneWidget);
-      expect(find.text('Banking'), findsOneWidget);
-      expect(find.text('Exchange'), findsOneWidget);
+      // Home also has an Exchange quick action, so each service is read from
+      // its own onboarding button.
+      for (final (key, label, status) in const [
+        ('onboarding-banking', 'Banking', 'Start'),
+        ('onboarding-exchange', 'Exchange', 'In progress'),
+      ]) {
+        final button = find.byKey(ValueKey(key));
+        expect(button, findsOneWidget);
+        expect(find.descendant(of: button, matching: find.text(label)),
+            findsOneWidget);
+        expect(find.descendant(of: button, matching: find.text(status)),
+            findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     });
   }
