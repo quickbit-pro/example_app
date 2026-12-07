@@ -523,7 +523,8 @@ void main() {
       // of the row: an ERC20 deposit sent to the TRC20 address is gone.
       final onErc = first == _usdt.address;
       await tester.tap(
-        find.widgetWithText(ExampleRow, onErc ? 'TRC20' : 'ERC20'),
+        find.widgetWithText(
+            ExampleRow, onErc ? 'TRC20' : 'Supported EVM networks'),
       );
       await tester.pumpAndSettle();
       expect(shown(), onErc ? _usdtTron.address : _usdt.address);
@@ -744,7 +745,7 @@ void main() {
     for (final width in const [_phone, _desktop]) {
       for (final brightness in Brightness.values) {
         testWidgets(
-          'pins the failure beside the button at $width in $brightness',
+          'shows invalid amount inline and disables review at $width in $brightness',
           (tester) async {
             await _pumpAt(
               tester,
@@ -764,34 +765,30 @@ void main() {
               '1',
             );
             await tester.pumpAndSettle();
-            await tester.tap(find.byType(ExampleGlassButton));
-            await tester.pumpAndSettle();
+            expect(
+                tester
+                    .widget<ExampleGlassButton>(find.byType(ExampleGlassButton))
+                    .onPressed,
+                isNull);
 
-            const message = 'Enter an amount of at least 5 USDT.';
+            const message = 'Minimum withdrawal is 5 USDT.';
             expect(find.text(message), findsOneWidget);
-            // Out of the scroller entirely, so it cannot be scrolled away
-            // from the control that produced it.
+            // Validation belongs to the amount field and blocks the review
+            // before a request or a review dialog can be opened.
             expect(
-              find.descendant(
-                of: find.byType(ListView),
-                matching: find.text(message),
-              ),
-              findsNothing,
-            );
-            // And below the form: it sits in the pinned bar with the CTA.
-            expect(
-              tester.getTopLeft(find.text(message)).dy,
-              greaterThan(
-                tester.getTopLeft(find.text('Send to an external wallet')).dy,
-              ),
-            );
+                tester
+                    .widget<TextField>(
+                        find.widgetWithText(TextField, 'Amount (USDT)'))
+                    .decoration
+                    ?.errorText,
+                message);
             expect(tester.takeException(), isNull);
           },
         );
       }
     }
 
-    testWidgets('preserves the existing insufficient balance message',
+    testWidgets('shows insufficient balance inline and disables review',
         (tester) async {
       await _pumpAt(
         tester,
@@ -810,11 +807,14 @@ void main() {
         '9999',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(ExampleGlassButton));
-      await tester.pumpAndSettle();
+      expect(
+          tester
+              .widget<ExampleGlassButton>(find.byType(ExampleGlassButton))
+              .onPressed,
+          isNull);
 
       expect(
-        find.text('Your available USDT balance is 320.394999.'),
+        find.text('Amount exceeds the available balance.'),
         findsOneWidget,
       );
     });
@@ -898,7 +898,7 @@ void main() {
       });
     }
 
-    testWidgets('white-label keeps the filled button and the scrolled error',
+    testWidgets('white-label shows inline validation and disables review',
         (tester) async {
       await _pumpAt(
         tester,
@@ -922,10 +922,10 @@ void main() {
         '1',
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(FilledButton));
-      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+          isNull);
 
-      const message = 'Enter an amount of at least 5 USDT.';
+      const message = 'Minimum withdrawal is 5 USDT.';
       // Still inside the scroller, where every other brand has always had it.
       expect(
         find.descendant(
