@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,9 @@ import 'package:mobile_flutter/core/api/dio_provider.dart';
 import 'package:mobile_flutter/core/branding/app_design.dart';
 import 'package:mobile_flutter/core/theme/app_theme.dart';
 import 'package:mobile_flutter/core/widgets/app_states.dart';
+import 'package:mobile_flutter/features/assistant/data/assistant_api.dart';
+import 'package:mobile_flutter/features/assistant/data/assistant_preferences_api.dart';
+import 'package:mobile_flutter/features/assistant/domain/assistant_preferences.dart';
 import 'package:mobile_flutter/features/assistant/presentation/ask_ai_screen.dart';
 import 'package:mobile_flutter/features/dashboard/presentation/widgets/example_balance_chart.dart';
 import 'package:mobile_flutter/flavors.dart';
@@ -158,25 +162,41 @@ void main() {
               apiBaseUrl: 'https://example.invalid',
               branding: branding,
             )),
+            // A white-label tenant without the AI assistant: the screen
+            // serves the tenant's own local help content.
+            assistantApiProvider.overrideWithValue(_LocalHelpAssistantApi()),
+            assistantPreferencesApiProvider
+                .overrideWithValue(_OfflinePreferencesApi()),
           ],
           child: _host(branding, brightness, const AskAiScreen()),
         ));
+        await tester.pump();
         await tester.pump();
 
         expect(
             find.textContaining('${tenant.name} help content'), findsOneWidget);
         expect(find.textContaining('Example help content'), findsNothing);
-        expect(_renderedStyle(tester, 'What can I help you with?').fontFamily,
+        expect(_renderedStyle(tester, 'App help').fontFamily,
             tenant.font);
 
-        await tester.tap(find.text('How do I change my card limits?'));
+        // Local help answers from the bundled topics, without calling the AI.
+        await tester.enterText(
+            find.byType(TextField), 'How do I change my card limits?');
+        await tester.pump();
+        await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 700));
         await tester.pump(const Duration(milliseconds: 300));
 
-        expect(find.text('${tenant.name} assistant'), findsOneWidget);
-        expect(find.text('Example assistant'), findsNothing);
-        expect(_renderedStyle(tester, '${tenant.name} assistant').color,
+        // The answer replaces the intro and is labelled as the tenant's app
+        // help, in the tenant accent; nothing names another brand.
+        expect(find.text('App help'), findsOneWidget);
+        expect(find.textContaining('Example'), findsNothing);
+        expect(
+            tester
+                .widget<Text>(find.text('App help'))
+                .style
+                ?.color,
             tenant.colors(brightness)['accent']);
         expect(find.textContaining('tap Limit'), findsOneWidget);
         expect(find.text('Go to Cards'), findsOneWidget);
@@ -252,3 +272,26 @@ Map<String, String> _hexColors(Map<String, Color> colors) => colors.map(
       (key, color) => MapEntry(
           key, '#${color.toARGB32().toRadixString(16).padLeft(8, '0')}'),
     );
+
+class _LocalHelpAssistantApi extends AssistantApi {
+  _LocalHelpAssistantApi() : super(Dio());
+
+  @override
+  Future<AssistantUsage> usage({CancelToken? cancelToken}) async =>
+      AssistantUsage(
+        enabled: false,
+        dailyLimit: 0,
+        used: 0,
+        remaining: 0,
+        resetsAt: DateTime.now().toUtc().add(const Duration(days: 1)),
+        maxMessageCharacters: 1500,
+      );
+}
+
+class _OfflinePreferencesApi extends AssistantPreferencesApi {
+  _OfflinePreferencesApi() : super(Dio());
+
+  @override
+  Future<AssistantPreferences> load({CancelToken? cancelToken}) async =>
+      const AssistantPreferences();
+}
