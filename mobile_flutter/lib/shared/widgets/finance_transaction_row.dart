@@ -406,25 +406,11 @@ class _ExampleTransactionRowState extends State<ExampleTransactionRow> {
                 overflow: TextOverflow.ellipsis,
                 style: titleStyle,
               ),
-              Row(
-                children: [
-                  if (widget.statusLabel case final status?) ...[
-                    ExamplePill(
-                      label: status,
-                      color: widget.statusColor,
-                      fontSize: 10,
-                    ),
-                    const SizedBox(width: AppSpacing.xxs + 2),
-                  ],
-                  Flexible(
-                    child: Text(
-                      widget.descriptor,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: descriptorStyle,
-                    ),
-                  ),
-                ],
+              Text(
+                widget.descriptor,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: descriptorStyle,
               ),
             ],
           ),
@@ -461,6 +447,27 @@ class _ExampleTransactionRowState extends State<ExampleTransactionRow> {
         ),
       ],
     );
+
+    if (widget.statusLabel case final status?) {
+      content = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          content,
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: ExampleRow.leadingSize + ExampleRow.leadingGap,
+              top: 3,
+            ),
+            child: ExamplePill(
+              label: status,
+              color: widget.statusColor,
+              fontSize: 10,
+            ),
+          ),
+        ],
+      );
+    }
 
     if (widget.identityLabel case final identity?) {
       content = Column(
