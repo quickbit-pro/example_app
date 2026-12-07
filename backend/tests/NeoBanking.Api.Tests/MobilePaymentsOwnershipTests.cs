@@ -149,7 +149,6 @@ public sealed class MobilePaymentsOwnershipTests
     [Theory]
     [InlineData("mandate")]
     [InlineData("request")]
-    [InlineData("withdrawal")]
     public async Task Create_OverridesEveryClientUserIdVariantWithOneNumericOwner(string route)
     {
         var proxy = new Proxy(Success(Owned));
@@ -186,7 +185,6 @@ public sealed class MobilePaymentsOwnershipTests
     [Theory]
     [InlineData("mandate")]
     [InlineData("request")]
-    [InlineData("withdrawal")]
     [InlineData("payment")]
     public async Task Create_PreservesAcceptedOperationWithoutRequiringRecordShapeInAcknowledgement(string route)
     {
@@ -291,7 +289,6 @@ public sealed class MobilePaymentsOwnershipTests
     [Theory]
     [InlineData("mandate")]
     [InlineData("request")]
-    [InlineData("withdrawal")]
     [InlineData("payment")]
     public async Task UuidCreate_ForcesCanonicalAuthenticatedOwnerAsString(string route)
     {
@@ -355,7 +352,7 @@ public sealed class MobilePaymentsOwnershipTests
     private static Task<ActionResult<JsonElement?>> Create(MobilePaymentsController c, string route, JsonElement body) => route switch
     {
         "mandate" => c.CreateMandate(body, default), "request" => c.CreatePaymentRequest(body, default),
-        "payout" => c.CreatePayout(body, default), _ => c.CreateWithdrawal(body, default)
+        "payout" => c.CreatePayout(body, default), _ => throw new ArgumentOutOfRangeException(nameof(route))
     };
 
     private static JsonElement Json(string json) => JsonSerializer.Deserialize<JsonElement>(json);

@@ -267,46 +267,6 @@ public sealed class MobilePaymentsController : ApiControllerBase
             403))));
     }
 
-    [HttpPost("withdrawals")]
-    public async Task<ActionResult<JsonElement?>> CreateWithdrawal(
-        [FromBody] JsonElement request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetCurrentUserId(out var userId))
-        {
-            return MissingIdentity<JsonElement?>();
-        }
-
-        return ToActionResult(await SendPaymentRequestAsync(
-            userId,
-            HttpMethod.Post,
-            "payments/withdrawals",
-            request,
-            "mobile.payments.withdrawals.create.failed",
-            "We could not create withdrawal.",
-            cancellationToken));
-    }
-
-    [HttpPost("withdrawals/fee")]
-    public async Task<ActionResult<JsonElement?>> EstimateWithdrawalFee(
-        [FromBody] JsonElement request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetCurrentUserId(out var userId))
-        {
-            return MissingIdentity<JsonElement?>();
-        }
-
-        return ToActionResult(await SendPaymentRequestAsync(
-            userId,
-            HttpMethod.Post,
-            "payments/withdrawals/fee",
-            request,
-            "mobile.payments.withdrawals.fee.failed",
-            "We could not estimate withdrawal fee.",
-            cancellationToken));
-    }
-
     [HttpGet("{paymentId}")]
     public async Task<ActionResult<JsonElement?>> GetPayment(string paymentId, CancellationToken cancellationToken)
     {
@@ -398,8 +358,7 @@ public sealed class MobilePaymentsController : ApiControllerBase
 
         object? upstreamRequest = request;
         var createsCustomerRecord = method == HttpMethod.Post && relativePath is
-            "payments/create" or "payments/mandates" or "payments/requests" or
-            "payments/withdrawals";
+            "payments/create" or "payments/mandates" or "payments/requests";
         if (createsCustomerRecord)
         {
             var body = JsonSerializer.SerializeToElement(request);
@@ -432,7 +391,7 @@ public sealed class MobilePaymentsController : ApiControllerBase
         if (!result.IsSuccess) return result;
         // Mutations were authorized before dispatch. Preserve their provider
         // outcome: turning an acknowledgement into a failure can invite a retry
-        // after a payment or withdrawal has already been accepted.
+        // after a payment has already been accepted.
         if (method == HttpMethod.Get && relativePath is "payments/mandates" or "payments/requests")
         {
             var collectionName = relativePath == "payments/mandates" ? "mandates" : "paymentRequests";

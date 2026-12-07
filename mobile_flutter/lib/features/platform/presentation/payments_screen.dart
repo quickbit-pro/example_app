@@ -8,6 +8,7 @@ import '../../../brands/example/example.dart';
 import '../../../core/models/banking_models.dart';
 import '../../../core/models/platform_models.dart';
 import '../../../core/widgets/app_states.dart';
+import '../../wallets/presentation/crypto_wallet_actions.dart';
 import '../application/platform_providers.dart';
 import 'platform_widgets.dart';
 import '../../../shared/widgets/app_progress_indicator.dart';
@@ -106,35 +107,13 @@ class _PaymentsScreenState extends ConsumerState<PaymentsScreen> {
 
   void _sendPayment() => context.go(AppRoutes.pay);
 
-  void _withdraw() => _showPaymentForm(
-        context,
-        ref,
-        title: context.tr('Withdraw'),
-        primaryLabel: context.tr('Withdraw'),
-        icon: Icons.account_balance_wallet_outlined,
-        referenceLabel: 'Destination address',
-        defaultReference: '',
-        currencies: const ['USDC', 'USDT', 'BTC', 'ETH'],
-        submit: (api, form) => api.createWithdrawal(
-          destination: form.reference,
-          amount: form.money,
-        ),
-      );
+  // Withdraw and Withdrawal fee open the crypto withdrawal flow used from
+  // Home and Wallets: it looks up the fee and quota through the transfers
+  // withdrawal routes and shows the fee before anything is submitted. The
+  // legacy payments/withdrawals endpoints are refused by the platform.
+  void _withdraw() => openCryptoSend(context, ref);
 
-  void _withdrawalFee() => _showPaymentForm(
-        context,
-        ref,
-        title: context.tr('Withdrawal fee'),
-        primaryLabel: context.tr('Calculate fee'),
-        icon: Icons.money_off_csred_outlined,
-        referenceLabel: 'Destination address',
-        defaultReference: '',
-        currencies: const ['USDC', 'USDT', 'BTC', 'ETH'],
-        submit: (api, form) => api.calculateWithdrawalFee(
-          destination: form.reference,
-          amount: form.money,
-        ),
-      );
+  void _withdrawalFee() => openCryptoSend(context, ref);
 
   // -- Example ---------------------------------------------------------------
 

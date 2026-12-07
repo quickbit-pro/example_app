@@ -1301,35 +1301,6 @@ class MobilePlatformApi {
     );
   }
 
-  Future<ActionResult> createWithdrawal({
-    required String destination,
-    required Money amount,
-  }) {
-    return _postAction(
-      '/api/v1/mobile/payments/withdrawals',
-      _stringMoneyPayload({
-        'destinationAddress': destination,
-        'chain': amount.currency == 'BTC' ? 'Bitcoin' : 'Ethereum',
-        'description': 'Mobile withdrawal',
-      }, amount),
-      'Withdrawal submitted',
-    );
-  }
-
-  Future<ActionResult> calculateWithdrawalFee({
-    required String destination,
-    required Money amount,
-  }) {
-    return _postAction(
-      '/api/v1/mobile/payments/withdrawals/fee',
-      _stringMoneyPayload({
-        'destinationAddress': destination,
-        'chain': amount.currency == 'BTC' ? 'Bitcoin' : 'Ethereum',
-      }, amount),
-      'Withdrawal fee calculated',
-    );
-  }
-
   Future<List<PlatformResource>> getWallets() {
     return _getList('/api/v1/mobile/wallets', 'wallets');
   }
