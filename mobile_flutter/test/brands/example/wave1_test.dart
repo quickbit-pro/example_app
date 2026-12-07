@@ -1,3 +1,5 @@
+import 'dart:async';
+
 // Wave-1 smoke tests for the Example foundation: motion, amount, skeleton,
 // states, atmosphere, glass, rows and the theme contract that keeps every
 // other brand's text theme byte-identical to the pre-wave build.
@@ -656,7 +658,9 @@ void main() {
       await _pump(
         tester,
         ExampleErrorState(
-          error: Exception('socket timeout'),
+          // Only a real transport failure maps to the connection copy; a
+          // message that merely mentions a socket is shown as written.
+          error: TimeoutException('socket timeout'),
           onRetry: () => retries++,
         ),
       );
