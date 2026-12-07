@@ -446,9 +446,16 @@ class _TransactionsScreenState extends ConsumerState<TransactionsScreen> {
         onRetry: refresh,
         child: Scaffold(
           appBar: AppBar(
-            title: Text(widget.accountName.trim().isEmpty
-                ? context.tr('Transactions')
-                : context.tr('{p0} transactions', {'p0': widget.accountName})),
+            // Four actions leave a 375 pt bar little room at larger text
+            // sizes; the title shrinks to fit rather than being clipped.
+            title: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(widget.accountName.trim().isEmpty
+                  ? context.tr('Transactions')
+                  : context.tr(
+                      '{p0} transactions', {'p0': widget.accountName})),
+            ),
             actions: [
               RefreshAction(onRefresh: refresh),
               const MonthlyStatementButton(),
