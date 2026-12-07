@@ -161,11 +161,11 @@ public sealed class HoppaClient : IHoppaClient
                     return ApplicationResult<TResponse>.Success(empty!);
                 }
 
-                return Failure<TResponse>(
-                    request.FailureCode,
-                    request.FailureMessage,
-                    response.StatusCode,
-                    responseBody);
+                return ApplicationResult<TResponse>.Failure(
+                    new ApplicationError(request.FailureCode, request.FailureMessage, (int)response.StatusCode, responseBody)
+                    {
+                        RetryAfter = RetryAfter(response)
+                    });
             }
 
             if (string.IsNullOrWhiteSpace(responseBody))
@@ -364,6 +364,24 @@ public sealed class HoppaClient : IHoppaClient
         {
             return false;
         }
+    }
+
+    /// <summary>The platform answers 429 (and may answer 503) with Retry-After as seconds or an HTTP date.</summary>
+    internal static TimeSpan? RetryAfter(HttpResponseMessage response)
+    {
+        var header = response.Headers.RetryAfter;
+        if (header?.Delta is { } delta)
+        {
+            return delta < TimeSpan.Zero ? TimeSpan.Zero : delta;
+        }
+
+        if (header?.Date is { } date)
+        {
+            var wait = date - DateTimeOffset.UtcNow;
+            return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
+        }
+
+        return null;
     }
 
     private static ApplicationResult<TResponse> Failure<TResponse>(

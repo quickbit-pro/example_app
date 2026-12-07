@@ -40,6 +40,9 @@ public static class DependencyInjection
         services.AddTransactionalEmail(configuration);
         services.Configure<AdminCustomerSyncOptions>(configuration.GetSection(AdminCustomerSyncOptions.SectionName));
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(provider => new AdminCustomerSyncThrottle(
+            provider.GetService<Microsoft.Extensions.Options.IOptions<AdminCustomerSyncOptions>>(),
+            provider.GetService<TimeProvider>()));
         services.AddScoped<IAdminCustomerSyncService, AdminCustomerSyncService>();
 
         return services;

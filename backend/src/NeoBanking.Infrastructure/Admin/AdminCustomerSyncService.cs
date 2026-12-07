@@ -15,10 +15,15 @@ public sealed class AdminCustomerSyncService(
     IHoppaClient hoppaClient,
     ILogger<AdminCustomerSyncService> logger,
     IOptions<AdminCustomerSyncOptions>? options = null,
-    TimeProvider? timeProvider = null) : IAdminCustomerSyncService
+    TimeProvider? timeProvider = null,
+    AdminCustomerSyncThrottle? throttle = null) : IAdminCustomerSyncService
 {
     private readonly AdminCustomerSyncOptions settings = options?.Value ?? new();
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
+    // Set for the duration of a worker pass: only the worker is paced and
+    // stopped by the throttle; an admin's single-customer refresh is not.
+    private bool workerPass;
+    private const string RateLimitedMessage = "Customer refresh is paused: the provider asked us to slow down.";
     // Bounded lock storage; worker and admin refresh share a gate for each customer.
     private static readonly SemaphoreSlim[] CustomerGates = Enumerable.Range(0, 256)
         .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
@@ -42,20 +47,38 @@ public sealed class AdminCustomerSyncService(
             .Select(user => user.Id)
             .ToListAsync(cancellationToken);
 
-        foreach (var userId in userIds)
+        workerPass = true;
+        try
         {
-            try
+            foreach (var userId in userIds)
             {
-                await SyncCustomerCoreAsync(companyInstallationId, userId, force: false, cancellationToken);
+                // The platform answered 429/503: stop this pass. Customers not
+                // reached keep their schedule and are picked up after the pause.
+                if (throttle?.IsPaused == true)
+                {
+                    logger.LogWarning(
+                        "Customer reconciliation for company {CompanyInstallationId} paused for {Pause} after the provider throttled requests.",
+                        companyInstallationId, throttle.RemainingPause);
+                    return;
+                }
+
+                try
+                {
+                    await SyncCustomerCoreAsync(companyInstallationId, userId, force: false, cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogWarning(exception, "Could not reconcile admin snapshot for customer {UserId}.", userId);
+                }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                logger.LogWarning(exception, "Could not reconcile admin snapshot for customer {UserId}.", userId);
-            }
+        }
+        finally
+        {
+            workerPass = false;
         }
     }
 
@@ -558,6 +581,12 @@ public sealed class AdminCustomerSyncService(
         CancellationToken cancellationToken,
         params (string Key, string? Value)[] query)
     {
+        if (workerPass && throttle is not null && !await throttle.TryAcquireAsync(cancellationToken))
+        {
+            // Paused by an earlier 429/503: do not spend another request.
+            return new RemoteResult(null, RateLimitedMessage, 429);
+        }
+
         try
         {
             var result = await hoppaClient.SendAsync<object?, JsonElement?>(new HoppaRequest<object?>
@@ -568,6 +597,14 @@ public sealed class AdminCustomerSyncService(
                 FailureCode = "admin.sync.failed",
                 FailureMessage = "Customer data could not be refreshed."
             }, cancellationToken);
+
+            if (result.Error is { StatusCode: 429 or 503 } throttled && throttle is not null)
+            {
+                var pause = throttle.ReportThrottled(throttled.RetryAfter);
+                logger.LogWarning(
+                    "Provider answered {StatusCode} to customer reconciliation; pausing platform calls for {Pause}.",
+                    throttled.StatusCode, pause);
+            }
 
             return result.IsSuccess
                 ? new RemoteResult(result.Value, null, null)

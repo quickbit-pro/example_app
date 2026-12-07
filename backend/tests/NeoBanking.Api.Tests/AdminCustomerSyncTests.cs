@@ -227,6 +227,138 @@ public sealed class AdminCustomerSyncTests
         Assert.Equal(TimeSpan.FromMinutes(1), settings.Backoff(1));
     }
 
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task WorkerPass_StopsOnThrottle_WaitsRetryAfter_ThenContinues(int status)
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { FailureStatus = status, FailureRetryAfter = TimeSpan.FromSeconds(30) };
+        var throttle = new AdminCustomerSyncThrottle(Options.Create(new AdminCustomerSyncOptions()), clock, (_, _) => Task.CompletedTask);
+        var service = ThrottledService(db, hoppa, clock, throttle);
+
+        await service.SyncCompanyAsync(company, default);
+
+        // One throttled answer: no further platform call in this pass, for this
+        // customer's remaining fetches or for the next customer.
+        Assert.Equal(1, hoppa.TotalCalls);
+        Assert.True(throttle.IsPaused);
+        Assert.Equal(TimeSpan.FromSeconds(30), throttle.RemainingPause);
+        Assert.Equal(TimeSpan.FromSeconds(30), AdminCustomerSyncWorker.NextDelay(throttle));
+        Assert.Null(await db.AdminCustomerSnapshots.SingleOrDefaultAsync(s => s.UserId == second));
+
+        // Still paused: a new pass makes no call at all.
+        await ThrottledService(db, hoppa, clock, throttle).SyncCompanyAsync(company, default);
+        Assert.Equal(1, hoppa.TotalCalls);
+
+        // After the pause the next pass continues with the customer it never reached.
+        clock.Advance(1);
+        hoppa.FailureStatus = null;
+        Assert.False(throttle.IsPaused);
+        Assert.Equal(TimeSpan.FromMinutes(5), AdminCustomerSyncWorker.NextDelay(throttle));
+        await ThrottledService(db, hoppa, clock, throttle).SyncCompanyAsync(company, default);
+        Assert.Equal(1, hoppa.CardCalls);
+        Assert.NotNull((await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == second)).LastSyncedAt);
+        Assert.NotNull(await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == first));
+    }
+
+    [Fact]
+    public async Task ManualRefresh_ReportsThrottle_ButIsNotPacedOrBlocked()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { FailureStatus = 429 };
+        var waits = new List<TimeSpan>();
+        var throttle = new AdminCustomerSyncThrottle(Options.Create(new AdminCustomerSyncOptions()), clock,
+            (wait, _) => { waits.Add(wait); return Task.CompletedTask; });
+
+        await ThrottledService(db, hoppa, clock, throttle).SyncCustomerAsync(company, user, default);
+
+        Assert.Equal(7, hoppa.TotalCalls);
+        Assert.Empty(waits);
+        // No Retry-After: the worker still backs off for the fallback pause.
+        Assert.Equal(TimeSpan.FromSeconds(60), throttle.RemainingPause);
+    }
+
+    [Fact]
+    public async Task Throttle_SpacesRequestsUnderTheConfiguredRate()
+    {
+        var clock = new TestClock();
+        var waits = new List<TimeSpan>();
+        var throttle = new AdminCustomerSyncThrottle(Options.Create(new AdminCustomerSyncOptions()), clock,
+            (wait, _) => { waits.Add(wait); return Task.CompletedTask; });
+
+        for (var i = 0; i < 4; i++) Assert.True(await throttle.TryAcquireAsync(default));
+
+        // Default 300/min: one request every 200 ms.
+        Assert.Equal(new[] { 200, 400, 600 }, waits.Select(w => (int)w.TotalMilliseconds));
+        Assert.Equal(TimeSpan.FromMilliseconds(200), new AdminCustomerSyncOptions().PlatformRequestSpacing);
+        Assert.Equal(TimeSpan.FromMilliseconds(50), new AdminCustomerSyncOptions { PlatformRequestsPerMinute = 5000 }.PlatformRequestSpacing);
+    }
+
+    [Fact]
+    public async Task Throttle_PauseFollowsRetryAfter_BoundedWithFallback()
+    {
+        var clock = new TestClock();
+        var throttle = new AdminCustomerSyncThrottle(Options.Create(new AdminCustomerSyncOptions()), clock, (_, _) => Task.CompletedTask);
+
+        Assert.Equal(TimeSpan.FromSeconds(90), throttle.ReportThrottled(TimeSpan.FromSeconds(90)));
+        Assert.False(await throttle.TryAcquireAsync(default));
+        clock.Advance(2);
+        Assert.True(await throttle.TryAcquireAsync(default));
+
+        var settings = new AdminCustomerSyncOptions();
+        Assert.Equal(TimeSpan.FromSeconds(60), settings.ThrottlePause(null));
+        Assert.Equal(TimeSpan.FromSeconds(600), settings.ThrottlePause(TimeSpan.FromHours(2)));
+        Assert.Equal(TimeSpan.FromSeconds(1), settings.ThrottlePause(TimeSpan.Zero));
+
+        // A shorter Retry-After never shortens a pause already in force.
+        throttle.ReportThrottled(TimeSpan.FromSeconds(300));
+        throttle.ReportThrottled(TimeSpan.FromSeconds(5));
+        Assert.Equal(TimeSpan.FromSeconds(300), throttle.RemainingPause);
+    }
+
+    [Theory]
+    [InlineData(429)]
+    [InlineData(503)]
+    public async Task HoppaClient_SurfacesRetryAfterOnThrottledResponses(int status)
+    {
+        using var http = new HttpClient(new RetryAfterHandler(status, TimeSpan.FromSeconds(42)))
+        {
+            BaseAddress = new Uri("https://provider.invalid")
+        };
+        var client = new HoppaClient(http, Options.Create(new HoppaOptions { ApiKey = "test-key" }), new NeoBanking.Api.HoppaLogging.HoppaFlowLogCollector());
+
+        var result = await client.SendAsync<object?, JsonElement?>(new HoppaRequest<object?>
+        {
+            Method = HttpMethod.Get,
+            Path = "/api/v2/cards",
+            FailureCode = "admin.sync.failed",
+            FailureMessage = "Customer data could not be refreshed."
+        }, default);
+
+        Assert.Equal(status, result.Error!.StatusCode);
+        Assert.Equal(TimeSpan.FromSeconds(42), result.Error.RetryAfter);
+    }
+
+    private sealed class RetryAfterHandler(int status, TimeSpan retryAfter) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var response = new HttpResponseMessage((System.Net.HttpStatusCode)status) { Content = new StringContent("{}") };
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(retryAfter);
+            return Task.FromResult(response);
+        }
+    }
+
+    private static AdminCustomerSyncService ThrottledService(
+        NeoBankingDbContext db, FakeHoppa hoppa, TestClock clock, AdminCustomerSyncThrottle throttle) =>
+        new(db, hoppa, NullLogger<AdminCustomerSyncService>.Instance, Options.Create(new AdminCustomerSyncOptions()), clock, throttle);
+
     private static NeoBankingDbContext Database() => new(new DbContextOptionsBuilder<NeoBankingDbContext>()
         .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
 
@@ -263,12 +395,15 @@ public sealed class AdminCustomerSyncTests
         public int CardCalls;
         public int DiscoveryCalls;
         public int? FailureStatus;
+        public TimeSpan? FailureRetryAfter;
+        public int TotalCalls;
         public bool MissingBudgets;
         public TaskCompletionSource? Started;
         public TaskCompletionSource? Release;
 
         public async Task<ApplicationResult<TResponse>> SendAsync<TRequest, TResponse>(HoppaRequest<TRequest> request, CancellationToken cancellationToken)
         {
+            Interlocked.Increment(ref TotalCalls);
             if (request.Path == "/api/v2/cards")
             {
                 Interlocked.Increment(ref CardCalls);
@@ -279,7 +414,7 @@ public sealed class AdminCustomerSyncTests
             if (MissingBudgets && request.Path.EndsWith("/budgets"))
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404));
             if (FailureStatus is { } status)
-                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.failure", "Unavailable", status));
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.failure", "Unavailable", status) { RetryAfter = FailureRetryAfter });
             var body = request.Path switch
             {
                 "/api/v2/users" => """{"users":[],"totalPages":1}""",

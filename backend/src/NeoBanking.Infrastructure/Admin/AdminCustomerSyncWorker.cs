@@ -8,7 +8,8 @@ namespace NeoBanking.Infrastructure.Admin;
 
 public sealed class AdminCustomerSyncWorker(
     IServiceScopeFactory scopeFactory,
-    ILogger<AdminCustomerSyncWorker> logger) : BackgroundService
+    ILogger<AdminCustomerSyncWorker> logger,
+    AdminCustomerSyncThrottle? throttle = null) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
 
@@ -31,6 +32,8 @@ public sealed class AdminCustomerSyncWorker(
 
                 foreach (var companyId in companyIds)
                 {
+                    // Stop the pass across companies too: they share one API key.
+                    if (throttle?.IsPaused == true) break;
                     await syncService.SyncCompanyAsync(companyId, stoppingToken);
                 }
             }
@@ -43,7 +46,14 @@ public sealed class AdminCustomerSyncWorker(
                 logger.LogError(exception, "Customer operations reconciliation failed.");
             }
 
-            await Task.Delay(Interval, stoppingToken);
+            await Task.Delay(NextDelay(throttle), stoppingToken);
         }
     }
+
+    /// <summary>
+    /// After a throttled pass, resume as soon as the (bounded) Retry-After
+    /// pause ends instead of waiting a full interval; otherwise wait the interval.
+    /// </summary>
+    public static TimeSpan NextDelay(AdminCustomerSyncThrottle? throttle) =>
+        throttle?.RemainingPause is { } pause && pause > TimeSpan.Zero ? pause : Interval;
 }
