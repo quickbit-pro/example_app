@@ -238,7 +238,6 @@ class BankingShell extends ConsumerWidget {
     final location = GoRouterState.of(context).uri.path;
     if (location.startsWith(AppRoutes.accounts) ||
         location.startsWith(AppRoutes.money) ||
-        location.startsWith(AppRoutes.payments) ||
         location.startsWith(AppRoutes.bankingServices) ||
         location.startsWith(AppRoutes.wallets) ||
         location.startsWith(AppRoutes.crypto)) {

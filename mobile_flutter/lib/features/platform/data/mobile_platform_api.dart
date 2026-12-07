@@ -1213,94 +1213,6 @@ class MobilePlatformApi {
     );
   }
 
-  Future<List<PlatformResource>> getMandates() {
-    return _getList('/api/v1/mobile/payments/mandates', 'mandates');
-  }
-
-  Future<List<PlatformResource>> getPayments() {
-    return _getList('/api/v1/mobile/payments', 'payments');
-  }
-
-  Future<ActionResult> createPayment({
-    required String merchantName,
-    required Money amount,
-  }) {
-    return _postAction(
-      '/api/v1/mobile/payments',
-      _moneyPayload({
-        'destinationReference': merchantName,
-        'reference': merchantName,
-      }, amount),
-      'Payment created',
-    );
-  }
-
-  Future<ActionResult> createMandate(String merchantName, {Money? amount}) {
-    final mandateAmount =
-        amount ?? const Money(currency: 'EUR', minorUnits: 100000);
-    return _postAction(
-      '/api/v1/mobile/payments/mandates',
-      {
-        'maxAmount': (mandateAmount.minorUnits / 100).toStringAsFixed(2),
-        'currency': mandateAmount.currency,
-        'description': merchantName,
-        'externalReferenceId': merchantName,
-      },
-      'Mandate created',
-    );
-  }
-
-  Future<ActionResult> revokeMandate(String mandateId) {
-    return _putAction(
-      '/api/v1/mobile/payments/mandates/$mandateId/revoke',
-      const {'reason': 'mobile_user_requested'},
-      'Mandate revoked',
-    );
-  }
-
-  Future<List<PlatformResource>> getPaymentRequests() {
-    return _getList(
-      '/api/v1/mobile/payments/requests',
-      'requests',
-    );
-  }
-
-  Future<ActionResult> createPaymentRequest({
-    required String counterparty,
-    required Money amount,
-  }) {
-    return _postAction(
-      '/api/v1/mobile/payments/requests',
-      _stringMoneyPayload({
-        'description': counterparty,
-        'externalReferenceId': counterparty,
-      }, amount),
-      'Payment request created',
-    );
-  }
-
-  Future<ActionResult> cancelPaymentRequest(String requestId) {
-    return _putAction(
-      '/api/v1/mobile/payments/requests/$requestId/cancel',
-      const {'reason': 'mobile_user_requested'},
-      'Payment request cancelled',
-    );
-  }
-
-  Future<ActionResult> createPayout({
-    required String destination,
-    required Money amount,
-  }) {
-    return _postAction(
-      '/api/v1/mobile/payments/payouts',
-      _stringMoneyPayload({
-        'destinationAddress': destination,
-        'description': 'Mobile payout',
-      }, amount),
-      'Payout submitted',
-    );
-  }
-
   Future<List<PlatformResource>> getWallets() {
     return _getList('/api/v1/mobile/wallets', 'wallets');
   }
@@ -1640,17 +1552,6 @@ class MobilePlatformApi {
           queryParameters: queryParameters,
           options: options,
         );
-
-        return _actionResultFromAny(response.data, fallback);
-      },
-      () => ActionResult(message: fallback),
-    );
-  }
-
-  Future<ActionResult> _putAction(String path, Object data, String fallback) {
-    return _withFallback(
-      () async {
-        final response = await _dio.put<dynamic>(path, data: data);
 
         return _actionResultFromAny(response.data, fallback);
       },
@@ -2034,23 +1935,6 @@ Map<String, Object?> _moneyPayload(
   Money amount,
 ) {
   final majorAmount = amount.minorUnits / 100;
-  return {
-    ...payload,
-    'amount': majorAmount,
-    'currency': amount.currency,
-    'minorUnits': amount.minorUnits,
-    'money': {
-      'currency': amount.currency,
-      'minorUnits': amount.minorUnits,
-    },
-  };
-}
-
-Map<String, Object?> _stringMoneyPayload(
-  Map<String, Object?> payload,
-  Money amount,
-) {
-  final majorAmount = (amount.minorUnits / 100).toStringAsFixed(2);
   return {
     ...payload,
     'amount': majorAmount,

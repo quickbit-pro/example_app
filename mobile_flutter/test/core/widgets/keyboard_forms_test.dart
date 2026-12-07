@@ -12,8 +12,6 @@ import 'package:mobile_flutter/core/models/banking_models.dart';
 import 'package:mobile_flutter/core/theme/app_theme.dart';
 import 'package:mobile_flutter/core/widgets/keyboard_focus_visibility.dart';
 import 'package:mobile_flutter/features/cards/presentation/set_card_pin_sheet.dart';
-import 'package:mobile_flutter/features/platform/application/platform_providers.dart';
-import 'package:mobile_flutter/features/platform/presentation/payments_screen.dart';
 import 'package:mobile_flutter/features/rewards/presentation/referral_actions.dart';
 import 'package:mobile_flutter/features/support/presentation/support_tickets_screen.dart';
 import 'package:mobile_flutter/flavors.dart';
@@ -68,11 +66,6 @@ class _PreferencesApi extends AssistantPreferencesApi {
 }
 
 Widget host(Widget home) => ProviderScope(
-      overrides: [
-        paymentsProvider.overrideWith((ref) async => const []),
-        mandatesProvider.overrideWith((ref) async => const []),
-        paymentRequestsProvider.overrideWith((ref) async => const []),
-      ],
       child: MaterialApp(
         theme: buildAppThemes(_branding).dark,
         builder: (context, child) => KeyboardFocusVisibility(child: child!),
@@ -188,23 +181,6 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('payment entry sheet scrolls above keyboard resize=$resize',
-        (tester) async {
-      await setup(tester, const PaymentsScreen());
-      await tester.tap(find.text('Create payment'));
-      await tester.pumpAndSettle();
-      final amount = find.widgetWithText(TextField, 'Amount');
-      await tester.enterText(amount, '42.00');
-      await keyboard(tester, resize);
-      visible(tester, amount);
-      final action = find.descendant(
-          of: find.byType(BottomSheet), matching: find.text('Create payment'));
-      await tester.ensureVisible(action.last);
-      expect(action.last.hitTestable(), findsOneWidget);
-      expect(find.text('42.00'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('support subject remains visible resize=$resize',

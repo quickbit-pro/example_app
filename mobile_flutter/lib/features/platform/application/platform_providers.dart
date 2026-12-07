@@ -257,18 +257,6 @@ final bankingBalancesProvider = FutureProvider<List<PlatformResource>>((ref) {
   return ref.watch(mobilePlatformApiProvider).getBankingBalance();
 });
 
-final mandatesProvider = FutureProvider<List<PlatformResource>>((ref) {
-  return ref.watch(mobilePlatformApiProvider).getMandates();
-});
-
-final paymentsProvider = FutureProvider<List<PlatformResource>>((ref) {
-  return ref.watch(mobilePlatformApiProvider).getPayments();
-});
-
-final paymentRequestsProvider = FutureProvider<List<PlatformResource>>((ref) {
-  return ref.watch(mobilePlatformApiProvider).getPaymentRequests();
-});
-
 final walletsProvider = FutureProvider<List<PlatformResource>>((ref) {
   return ref.watch(mobilePlatformApiProvider).getWallets();
 });
@@ -427,9 +415,6 @@ class PlatformActionController extends AsyncNotifier<ActionResult?> {
     ref.invalidate(portfolioEstimateProvider);
     _invalidateTierProviders();
     ref.invalidate(bankingBalancesProvider);
-    ref.invalidate(mandatesProvider);
-    ref.invalidate(paymentsProvider);
-    ref.invalidate(paymentRequestsProvider);
     ref.invalidate(walletsProvider);
     ref.invalidate(assetsProvider);
     ref.invalidate(userAssetsProvider);

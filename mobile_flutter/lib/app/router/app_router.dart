@@ -27,7 +27,6 @@ import '../../features/platform/presentation/banking_services_screen.dart';
 import '../../features/platform/application/platform_providers.dart';
 import '../../features/rewards/domain/rewards_models.dart';
 import '../../features/platform/presentation/onboarding_banking_screen.dart';
-import '../../features/platform/presentation/payments_screen.dart';
 import '../../features/assistant/presentation/ask_ai_screen.dart';
 import '../../features/peer/presentation/peer_composer.dart';
 import '../../features/peer/presentation/peer_hub_screen.dart';
@@ -231,9 +230,10 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: AppRoutes.tiers,
             builder: (context, state) => const TiersScreen(),
           ),
+          // The legacy Payments screen is retired; old links land on Home.
           GoRoute(
             path: AppRoutes.payments,
-            builder: (context, state) => const PaymentsScreen(),
+            redirect: (context, state) => AppRoutes.home,
           ),
           GoRoute(
             path: AppRoutes.askAi,

@@ -19,6 +19,7 @@ import '../../platform/application/platform_providers.dart';
 import '../../notifications/notifications.dart';
 import '../../wallets/data/wallet_providers.dart';
 import '../../wallets/presentation/deposit_address_dialog.dart';
+import '../../wallets/presentation/wallets_screen.dart' show showEqualsMoneyAddMoneyDialog;
 import '../../business/presentation/business_payment_notice.dart';
 import '../data/dashboard_providers.dart';
 import '../domain/dashboard_models.dart';
@@ -354,7 +355,7 @@ class _QuickActions extends ConsumerWidget {
           icon: Icons.south_rounded,
           label: context.tr('Deposit'),
           onTap: snapshot.isBusinessAccount
-              ? () => context.go('/payments')
+              ? () => showEqualsMoneyAddMoneyDialog(context)
               : () => _openCryptoDeposit(context, ref),
         ),
       ],

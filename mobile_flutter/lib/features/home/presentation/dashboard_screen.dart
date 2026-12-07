@@ -320,7 +320,6 @@ String _safeTaskRoute(String route) {
     '/onboarding/banking',
     '/banking/services',
     '/tiers',
-    '/payments',
     '/transactions/status',
     '/profile',
   };

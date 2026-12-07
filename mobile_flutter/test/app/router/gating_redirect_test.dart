@@ -99,6 +99,12 @@ void main() {
     AppRoutes.rewardsEarnings,
   ];
 
+  testWidgets('the retired Payments screen goes Home', (tester) async {
+    expect(await _landing(tester, _config(), AppRoutes.payments),
+        AppRoutes.home);
+    expect(await _landing(tester, null, AppRoutes.payments), AppRoutes.home);
+  });
+
   testWidgets('rewards routes redirect Home when both features are off',
       (tester) async {
     for (final route in rewardsRoutes) {

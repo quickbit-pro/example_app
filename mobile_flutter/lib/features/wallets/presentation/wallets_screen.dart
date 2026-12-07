@@ -2737,8 +2737,8 @@ class _WalletActionPanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           _HubActionButton(
             icon: Icons.add_rounded,
-            label: context.tr('Add or withdraw'),
-            onPressed: () => context.push('/payments'),
+            label: context.tr('Add money'),
+            onPressed: () => showEqualsMoneyAddMoneyDialog(context),
           ),
           const SizedBox(height: AppSpacing.xs),
           _HubActionButton(

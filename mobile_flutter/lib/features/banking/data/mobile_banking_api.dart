@@ -1317,8 +1317,8 @@ String _onboardingRoute(String action) {
   if (normalized.contains('transfer')) {
     return '/money/pay';
   }
-  if (normalized.contains('payment') || normalized.contains('mandate')) {
-    return '/payments';
+  if (normalized.contains('payment')) {
+    return '/money/pay';
   }
   if (normalized.contains('wallet')) {
     return '/wallets';

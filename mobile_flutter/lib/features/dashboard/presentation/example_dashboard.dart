@@ -35,6 +35,7 @@ import '../../platform/application/platform_providers.dart';
 import '../../platform/presentation/tiers_screen.dart';
 import '../../transactions/application/transaction_identity_provider.dart';
 import '../../wallets/presentation/crypto_wallet_actions.dart';
+import '../../wallets/presentation/wallets_screen.dart' show showEqualsMoneyAddMoneyDialog;
 import '../domain/dashboard_models.dart';
 import '../domain/spending_insights.dart';
 import '../data/display_currency_provider.dart';
@@ -977,7 +978,9 @@ Future<void> _openDeposit(
   HoppaDashboardSnapshot snapshot,
 ) async {
   if (snapshot.isBusinessAccount) {
-    context.go(AppRoutes.payments);
+    // Business accounts bank with Equals and hold no crypto wallets: deposit
+    // by bank transfer to their receiving account details.
+    await showEqualsMoneyAddMoneyDialog(context);
     return;
   }
   await openCryptoDeposit(context, ref);
