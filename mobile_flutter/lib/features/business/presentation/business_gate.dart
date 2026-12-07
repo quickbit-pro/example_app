@@ -4,12 +4,21 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/api/auth_token_provider.dart';
 import '../../../core/l10n/app_localizations.dart';
 import '../../../core/widgets/app_states.dart';
 import '../../auth/application/auth_providers.dart';
 import '../../platform/application/platform_providers.dart';
 import '../../banking/application/banking_providers.dart';
 import '../application/business_providers.dart';
+
+/// Set when a business account picks its plan on the required-plan screen, so
+/// the router can open the Business screen next instead of Home. The opening
+/// fee and verification both continue there. Cleared when the session changes.
+final businessPlanChosenProvider = StateProvider<bool>((ref) {
+  ref.watch(authSessionGenerationProvider);
+  return false;
+});
 
 class BusinessGate extends ConsumerStatefulWidget {
   const BusinessGate({
@@ -224,9 +233,16 @@ class _BusinessGateState extends ConsumerState<BusinessGate>
                     FilledButton(
                       onPressed: _busy
                           ? null
-                          : () => _run(() => ref
-                              .read(mobileBankingApiProvider)
-                              .selectBusinessTier(id)),
+                          : () => _run(() async {
+                                await ref
+                                    .read(mobileBankingApiProvider)
+                                    .selectBusinessTier(id);
+                                if (mounted && widget.tierSelectionOnly) {
+                                  ref
+                                      .read(businessPlanChosenProvider.notifier)
+                                      .state = true;
+                                }
+                              }),
                       child:
                           Text(context.tr('Select {p0}', {'p0': tier['name']})),
                     ),

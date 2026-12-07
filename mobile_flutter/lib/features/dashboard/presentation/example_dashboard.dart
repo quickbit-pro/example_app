@@ -23,6 +23,7 @@ import '../../../core/models/group_card_fees.dart';
 import '../../../core/models/platform_models.dart';
 import '../../../core/privacy/private_mode_provider.dart';
 import '../../../shared/widgets/safeguarding_statement.dart';
+import '../../business/presentation/business_payment_notice.dart';
 import '../../auth/application/biometric_providers.dart';
 import '../../auth/presentation/biometric_enable.dart';
 import '../../cards/presentation/widgets/card_face.dart';
@@ -204,6 +205,8 @@ class ExampleDashboard extends ConsumerWidget {
                       ),
                       const SizedBox(height: 28),
                       _AccountSetupBanner(snapshot: snapshot),
+                      BusinessPaymentNotice(
+                          isBusinessAccount: snapshot.isBusinessAccount),
                       ExampleActivationPanel(
                         key: ValueKey('activation-${snapshot.accountId}'),
                         setupComplete:
@@ -343,6 +346,8 @@ class ExampleDashboard extends ConsumerWidget {
                 ),
                 const SizedBox(height: 12),
                 _AccountSetupBanner(snapshot: snapshot),
+                BusinessPaymentNotice(
+                    isBusinessAccount: snapshot.isBusinessAccount),
 
                 ExampleActivationPanel(
                   key: ValueKey('activation-${snapshot.accountId}'),

@@ -11,6 +11,7 @@ import '../../features/auth/presentation/account_claim_screen.dart';
 import '../../features/auth/presentation/onboarding_screen.dart';
 import '../../features/onboarding/presentation/account_setup_screen.dart';
 import '../../features/onboarding/presentation/required_tier_screen.dart';
+import '../../features/business/presentation/business_gate.dart';
 import '../../features/business/presentation/business_screen.dart';
 import '../../features/cards/presentation/card_detail_screen.dart';
 import '../../features/cards/presentation/card_transactions_screen.dart';
@@ -404,6 +405,14 @@ String? _authRedirect(Ref ref, GoRouterState state) {
 
   if (isAuthRoute || choosingTier) {
     final from = state.uri.queryParameters['from'];
+    // A business account that has just picked its plan still has to pay any
+    // opening fee and complete verification, and both live on the Business
+    // screen. Landing on Home here left nothing that said so.
+    if (choosingTier &&
+        (from == null || from.isEmpty || from == AppRoutes.home) &&
+        ref.read(businessPlanChosenProvider)) {
+      return AppRoutes.business;
+    }
     if (from == null || from.isEmpty || from == AppRoutes.login) {
       return AppRoutes.home;
     }

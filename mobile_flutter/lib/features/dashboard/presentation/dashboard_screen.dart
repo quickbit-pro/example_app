@@ -19,6 +19,7 @@ import '../../platform/application/platform_providers.dart';
 import '../../notifications/notifications.dart';
 import '../../wallets/data/wallet_providers.dart';
 import '../../wallets/presentation/deposit_address_dialog.dart';
+import '../../business/presentation/business_payment_notice.dart';
 import '../data/dashboard_providers.dart';
 import '../domain/dashboard_models.dart';
 import 'widgets/service_onboarding_banner.dart';
@@ -156,6 +157,8 @@ class _DashboardContent extends ConsumerWidget {
                 sliver: SliverList.list(
                   children: [
                     ServiceOnboardingBanner(isBusinessAccount: snapshot.isBusinessAccount),
+                    BusinessPaymentNotice(
+                        isBusinessAccount: snapshot.isBusinessAccount),
                     _PortfolioEstimateCard(
                       estimate: snapshot.portfolioEstimate,
                     ),
