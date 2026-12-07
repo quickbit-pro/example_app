@@ -44,6 +44,9 @@ class ProfileScreen extends ConsumerWidget {
     // actually coming instead of at a guess that then jumps.
     final rewardsEnabled = tenantConfig?.referralsEnabled == true ||
         tenantConfig?.vouchersEnabled == true;
+    // Help & legal adds Fees & billing and Complaints for Equals Money
+    // tenants; the skeleton reads the same flag so it reserves those rows.
+    final equalsMoneyEnabled = tenantConfig?.equalsMoneyEnabled == true;
     final desktop = config.branding.isExample &&
         MediaQuery.sizeOf(context).width >= ExampleBreakpoints.desktop;
 
@@ -146,7 +149,10 @@ class ProfileScreen extends ConsumerWidget {
               ),
         loading: () => config.branding.isExample
             ? ExampleBackdrop(
-                child: _ExampleSettingsSkeleton(rewardsEnabled: rewardsEnabled),
+                child: _ExampleSettingsSkeleton(
+                  rewardsEnabled: rewardsEnabled,
+                  equalsMoneyEnabled: equalsMoneyEnabled,
+                ),
               )
             : LoadingState(label: context.tr('Loading profile')),
       ),
@@ -1855,12 +1861,19 @@ class _SettingsSwitch extends StatelessWidget {
 /// cliché this system exists to avoid; with no scope above, or under reduced
 /// motion, the band is a static highlight and no ticker starts.
 class _ExampleSettingsSkeleton extends StatelessWidget {
-  const _ExampleSettingsSkeleton({required this.rewardsEnabled});
+  const _ExampleSettingsSkeleton({
+    required this.rewardsEnabled,
+    required this.equalsMoneyEnabled,
+  });
 
   /// The same flag the loaded Account section reads. It comes from the tenant
   /// config, which resolves independently of the dashboard, so the group is
   /// drawn at the row count that is actually coming rather than at a guess.
   final bool rewardsEnabled;
+
+  /// The same flag the loaded Help & legal section reads: Equals Money
+  /// tenants get Fees & billing and Complaints there, two rows more.
+  final bool equalsMoneyEnabled;
 
   /// The reading the plate is about to hold. The masthead's own read of
   /// `accountSecurityProvider` is in flight while this screen is up, so the
@@ -2116,7 +2129,9 @@ class _ExampleSettingsSkeleton extends StatelessWidget {
                 ...settingsRows(1),
               ]),
               const SizedBox(height: AppSpacing.lg),
-              section(settingsRows(2)),
+              // Support tickets and legal documents, plus fees and
+              // complaints for Equals Money tenants.
+              section(settingsRows(equalsMoneyEnabled ? 4 : 2)),
               const SizedBox(height: AppSpacing.lg),
               // Account closure and sign out stand in their own unlabelled
               // group, and so does their placeholder; leaving it out shortened

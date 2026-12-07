@@ -127,6 +127,7 @@ List<Override> _overrides({
   BiometricEnrollment enrollment = _enrolled,
   Future<AccountSecurity> Function()? securityFuture,
   bool dashboardLoading = false,
+  bool? equalsMoneyEnabled,
 }) =>
     [
       authControllerProvider
@@ -139,7 +140,10 @@ List<Override> _overrides({
         ),
       ),
       mobileTenantConfigProvider.overrideWith(
-        (ref) async => MobileTenantConfig.fromJson(const {}),
+        (ref) async => MobileTenantConfig.fromJson({
+          if (equalsMoneyEnabled != null)
+            'features': {'equalsMoneyEnabled': equalsMoneyEnabled},
+        }),
       ),
       dashboardProvider.overrideWith(
         (ref) => dashboardLoading
@@ -949,18 +953,24 @@ void main() {
       expect(find.text('Naem Kaya'), findsOneWidget);
 
       final rows = find.byType(ExampleRow);
+      // Account closure and sign out are destructive rows rather than
+      // `ExampleRow`s; they share the last group, one row each.
+      final destructive = find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_ExampleDestructiveRow',
+      );
       final loadedHeights = [
         for (var i = 0; i < rows.evaluate().length; i++)
           tester.getSize(rows.at(i)).height,
-        // Sign out is a destructive row rather than a `ExampleRow`, and it is
-        // the only child of the last group, so that group is its height.
-        _groupRects(tester).last.height,
+        for (var i = 0; i < destructive.evaluate().length; i++)
+          tester.getSize(destructive.at(i)).height,
       ];
 
       // Pinned so an empty predicate cannot pass this by matching nothing on
-      // both sides: fourteen navigable rows and sign out, two of which carry a
-      // switch.
-      expect(loadedHeights, hasLength(15));
+      // both sides: sixteen navigable rows (Help & legal carries Fees &
+      // billing and Complaints for this Equals Money tenant), then account
+      // closure and sign out; two of the rows carry a switch.
+      expect(destructive, findsNWidgets(2));
+      expect(loadedHeights, hasLength(18));
       expect(loadedHeights.where((height) => height == 64), hasLength(2));
       expect(reservedHeights, loadedHeights);
     });
@@ -984,6 +994,38 @@ void main() {
       final account = tester.getRect(find.byType(ExampleListGroup).first);
       expect(account.height, closeTo(56 * 3 + 2, .01));
     });
+
+    for (final (equalsMoney, rows) in const [(true, 4), (false, 2)]) {
+      testWidgets(
+          'reserves Help & legal at $rows rows when equalsMoneyEnabled=$equalsMoney',
+          (tester) async {
+        // Fees & billing and Complaints exist only for Equals Money tenants,
+        // and the tenant config is known before the dashboard lands.
+        const width = 375.0;
+        const height = 2400.0;
+        for (final loading in [true, false]) {
+          await _pumpAt(
+            tester,
+            _host(
+              width: width,
+              brightness: Brightness.dark,
+              height: height,
+              overrides: _overrides(
+                dashboardLoading: loading,
+                equalsMoneyEnabled: equalsMoney,
+              ),
+              key: ValueKey('help-$loading'),
+            ),
+            width: width,
+            height: height,
+          );
+          // Account, Security, Preferences, Help & legal, closure/sign out.
+          final help = _groupRects(tester)[3];
+          expect(help.height, closeTo(56 * rows + rows - 1, .01),
+              reason: loading ? 'skeleton' : 'loaded page');
+        }
+      });
+    }
   });
 
   group('white-label', () {
