@@ -1,10 +1,10 @@
 using System.Linq;
 using System.Globalization;
-using System.Net;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using NeoBanking.Api.Middleware;
 using NeoBanking.Application.Common;
 
 namespace NeoBanking.Api.Controllers;
@@ -45,23 +45,12 @@ public abstract class ApiControllerBase : ControllerBase
         return !string.IsNullOrWhiteSpace(userId);
     }
 
-    protected string? GetClientIpAddress()
-    {
-        var forwardedFor = Request.Headers["X-Forwarded-For"].FirstOrDefault();
-        var forwardedAddress = forwardedFor?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (IsUsableIpAddress(forwardedAddress))
-        {
-            return forwardedAddress;
-        }
-
-        var realIp = Request.Headers["X-Real-IP"].FirstOrDefault();
-        if (IsUsableIpAddress(realIp))
-        {
-            return realIp;
-        }
-
-        return HttpContext.Connection.RemoteIpAddress?.ToString();
-    }
+    /// <summary>
+    /// The caller's address. Forwarded headers count only when the direct peer
+    /// is a trusted proxy (loopback, plus <c>ClientAddress:TrustedProxies</c>);
+    /// otherwise the socket peer is used, so a client cannot spoof it.
+    /// </summary>
+    protected string? GetClientIpAddress() => ForwardedClientAddress.Resolve(HttpContext);
 
     protected static string Segment(string value)
     {
@@ -120,11 +109,6 @@ public abstract class ApiControllerBase : ControllerBase
                 "identity.missing",
                 "Authenticated user identity is required.",
                 StatusCodes.Status401Unauthorized));
-    }
-
-    private static bool IsUsableIpAddress(string? value)
-    {
-        return !string.IsNullOrWhiteSpace(value) && IPAddress.TryParse(value, out _);
     }
 
     private static string? ConvertQueryValue(object? value)
