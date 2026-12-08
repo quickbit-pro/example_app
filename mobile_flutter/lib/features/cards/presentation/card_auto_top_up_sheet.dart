@@ -331,7 +331,7 @@ class _CardAutoTopUpSheetState extends ConsumerState<CardAutoTopUpSheet> {
                       '${context.tr('Used this month (UTC)')}: ${_money(settings[_mode == 'low-balance' ? 'lowBalanceUsedThisMonth' : 'failedTxUsedThisMonth'])}'),
                 ] else ...[
                   Text(context.tr(
-                      'Crypto deposit triggers are available for Interlace cards. Each currency can fund one card at a time.')),
+                      'Crypto deposit triggers are available for crypto cards. Each currency can fund one card at a time.')),
                   for (final currency in _deposits.keys) ...[
                     SwitchListTile(
                         contentPadding: EdgeInsets.zero,

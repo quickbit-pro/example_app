@@ -198,7 +198,7 @@ bool _genericName(String name) => const {
 
 String _providerLabel(String provider) => switch (provider.toLowerCase()) {
       '2' || 'equalsmoney' => 'Equals Money',
-      '1' || 'interlace' => 'Interlace',
+      '1' || 'interlace' => 'Crypto card',
       '3' || 'unifiedswitch' => 'UnifiedSwitch',
       _ => provider,
     };

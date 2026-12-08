@@ -133,7 +133,7 @@ class BankingActionController extends AsyncNotifier<void> {
         final kyc = await ref.refresh(kycDetailedStatusProvider.future);
         if (!kyc.interlaceKycApproved) {
           throw StateError(
-              'Card verification pending. Interlace must approve your verification before you can order a card.');
+              'Card verification pending. Your verification must be approved before you can order a card.');
         }
         await ref.read(mobileBankingApiProvider).orderCard(
               label: label,

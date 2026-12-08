@@ -1532,7 +1532,7 @@ class _BankingRequired extends StatelessWidget {
         child: EmptyState(
           title: context.tr('Card verification pending'),
           message: context.tr(
-              'Interlace must approve your verification before you can order a card.'),
+              'Your verification must be approved before you can order a card.'),
           icon: Icons.verified_user_outlined,
           action: FilledButton(
             onPressed: onContinue,
