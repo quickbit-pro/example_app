@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.Http;
 using System.Text.Json;
@@ -27,6 +28,18 @@ public sealed class AdminCustomerSyncService(
     // Bounded lock storage; worker and admin refresh share a gate for each customer.
     private static readonly SemaphoreSlim[] CustomerGates = Enumerable.Range(0, 256)
         .Select(_ => new SemaphoreSlim(1, 1)).ToArray();
+
+    // Companies whose platform tenant answered "EqualsMoney is not enabled" -> no budgets calls until this instant.
+    private static readonly ConcurrentDictionary<Guid, DateTimeOffset> BudgetsSuppressedUntil = new();
+
+    // Customers the platform said have no Equals Money account link -> no budgets calls until this instant.
+    // Keyed by (company installation, provider user id); bounded so a huge tenant cannot grow it without limit.
+    private static readonly ConcurrentDictionary<(Guid Installation, string ProviderUserId), DateTimeOffset> CustomerBudgetsSuppressedUntil = new();
+    private const int MaxCustomerBudgetsSuppressions = 50_000;
+
+    private const string EqualsAccountLinkMissingMessage = "EqualsMoney account link not found for user";
+    private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
+    private const string EqualsNoCredentialsMessage = "EqualsMoney credentials not configured";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -82,24 +95,29 @@ public sealed class AdminCustomerSyncService(
         }
     }
 
-    public Task<bool> SyncCustomerAsync(Guid companyInstallationId, Guid userId, CancellationToken cancellationToken) =>
-        SyncCustomerCoreAsync(companyInstallationId, userId, force: true, cancellationToken);
+    public Task<bool> SyncCustomerAsync(
+        Guid companyInstallationId, Guid userId, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false) =>
+        SyncCustomerCoreAsync(companyInstallationId, userId, force: true, cancellationToken, bypassBudgetsSuppression);
 
     private async Task<bool> SyncCustomerCoreAsync(
-        Guid companyInstallationId, Guid userId, bool force, CancellationToken cancellationToken)
+        Guid companyInstallationId, Guid userId, bool force, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false)
     {
         var requestedAt = clock.GetUtcNow();
         var gate = CustomerGates[(uint)HashCode.Combine(companyInstallationId, userId) % CustomerGates.Length];
         await gate.WaitAsync(cancellationToken);
         try
         {
-            return await SyncCustomerLockedAsync(companyInstallationId, userId, force, requestedAt, cancellationToken);
+            return await SyncCustomerLockedAsync(
+                companyInstallationId, userId, force, requestedAt, cancellationToken, bypassBudgetsSuppression);
         }
         finally { gate.Release(); }
     }
 
     private async Task<bool> SyncCustomerLockedAsync(
-        Guid companyInstallationId, Guid userId, bool force, DateTimeOffset requestedAt, CancellationToken cancellationToken)
+        Guid companyInstallationId, Guid userId, bool force, DateTimeOffset requestedAt, CancellationToken cancellationToken,
+        bool bypassBudgetsSuppression = false)
     {
         var user = await dbContext.Users
             .Include(candidate => candidate.AdminProfile)
@@ -176,6 +194,13 @@ public sealed class AdminCustomerSyncService(
               user.UpdatedAt <= snapshot.LastSyncAttemptAt && snapshot.ProviderUserId == providerUserId)))
             return true;
 
+        // "Link not found" is the normal state of a customer who is not provisioned YET. Anything that signals a
+        // change since the last attempt (first sync, webhook-requested sync, user row touched) must therefore
+        // re-probe budgets for this customer, otherwise a freshly provisioned account would show accounts-only
+        // data for the whole re-probe interval. The company-level suppression is not affected by this.
+        var changeSignalled = snapshot.LastSyncAttemptAt is not { } lastAttempt ||
+            (snapshot.SyncRequestedAt is { } requested && requested > lastAttempt) ||
+            user.UpdatedAt > lastAttempt;
         snapshot.LastSyncAttemptAt = now;
         ApplyLocalState(snapshot, user, onboarding, localKyc, localKyb);
         snapshot.ProviderUserId = providerUserId;
@@ -203,9 +228,8 @@ public sealed class AdminCustomerSyncService(
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
-        var budgetsTask = FetchAsync(
-            $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
-            cancellationToken);
+        var budgetsTask = FetchBudgetsAsync(
+            companyInstallationId, providerUserId, bypassBudgetsSuppression, bypassBudgetsSuppression || changeSignalled, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
@@ -576,6 +600,78 @@ public sealed class AdminCustomerSyncService(
     internal static IReadOnlyList<AdminTransaction> ClassifyTransactions(JsonElement? document) =>
         Items(document).Select(AdminTransactionClassifier.Classify).OfType<AdminTransaction>().ToList();
 
+    /// <summary>
+    /// Budgets only exist for tenants with Equals Money. When the platform says the whole company has no Equals
+    /// (404 "not enabled" / "credentials not configured", not a per-user 404), stop asking for every other
+    /// customer until the re-probe interval passes. A skipped call yields the same 404 result the platform would,
+    /// so projection and error joining are unchanged. An explicit single-customer admin refresh passes
+    /// <paramref name="bypassSuppression"/> to probe anyway; a change-signalled sync bypasses only the
+    /// customer-level entry (<paramref name="bypassCustomerSuppression"/>). The outcome re-arms or clears
+    /// suppression as usual.
+    /// </summary>
+    private async Task<RemoteResult> FetchBudgetsAsync(
+        Guid companyInstallationId, string providerUserId, bool bypassSuppression, bool bypassCustomerSuppression,
+        CancellationToken cancellationToken)
+    {
+        var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
+        if (!bypassSuppression &&
+            BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
+            return skipped;
+        var customerKey = (companyInstallationId, providerUserId);
+        if (!bypassCustomerSuppression &&
+            CustomerBudgetsSuppressedUntil.TryGetValue(customerKey, out var customerUntil) && clock.GetUtcNow() < customerUntil)
+            return skipped;
+
+        var result = await FetchAsync(
+            $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
+            cancellationToken);
+        if (IsCompanyLevelEqualsUnavailable(result))
+        {
+            BudgetsSuppressedUntil[companyInstallationId] = clock.GetUtcNow() + settings.BudgetsReprobeInterval;
+            logger.LogInformation(
+                "Equals Money is not enabled for company {CompanyInstallationId}; skipping budgets for {Interval}.",
+                companyInstallationId, settings.BudgetsReprobeInterval);
+        }
+        else
+        {
+            BudgetsSuppressedUntil.TryRemove(companyInstallationId, out _);
+        }
+        RememberCustomerBudgetsOutcome(customerKey, result);
+        return result;
+    }
+
+    // detailed-status cannot reliably say "no Equals account" (the platform also resolves budgets from legacy
+    // account link rows it does not expose there), so the platform's own per-user 404 is what we learn from.
+    // Any other outcome clears the entry; the entry expires after the same re-probe interval as the company one.
+    private void RememberCustomerBudgetsOutcome((Guid, string) key, RemoteResult result)
+    {
+        if (!IsCustomerLevelEqualsLinkMissing(result))
+        {
+            CustomerBudgetsSuppressedUntil.TryRemove(key, out _);
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions)
+        {
+            foreach (var entry in CustomerBudgetsSuppressedUntil.Where(entry => entry.Value <= now).ToList())
+                CustomerBudgetsSuppressedUntil.TryRemove(entry.Key, out _);
+            if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions && !CustomerBudgetsSuppressedUntil.ContainsKey(key))
+                return; // full: keep probing this customer rather than grow without bound
+        }
+        CustomerBudgetsSuppressedUntil[key] = now + settings.BudgetsReprobeInterval;
+    }
+
+    private static bool IsCustomerLevelEqualsLinkMissing(RemoteResult result) =>
+        result.StatusCode == 404 && result.Detail is { } detail &&
+        detail.Contains(EqualsAccountLinkMissingMessage, StringComparison.OrdinalIgnoreCase);
+
+    // The platform uses code NOT_FOUND for every 404 here; only the message tells company-level from user-level.
+    private static bool IsCompanyLevelEqualsUnavailable(RemoteResult result) =>
+        result.StatusCode == 404 && result.Detail is { } detail &&
+        (detail.Contains(EqualsNotEnabledMessage, StringComparison.OrdinalIgnoreCase) ||
+         detail.Contains(EqualsNoCredentialsMessage, StringComparison.OrdinalIgnoreCase));
+
     private async Task<RemoteResult> FetchAsync(
         string path,
         CancellationToken cancellationToken,
@@ -611,7 +707,8 @@ public sealed class AdminCustomerSyncService(
                 : new RemoteResult(
                     null,
                     result.Error?.Message ?? "Refresh failed.",
-                    result.Error?.StatusCode);
+                    result.Error?.StatusCode,
+                    result.Error?.Detail);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -972,7 +1069,7 @@ public sealed class AdminCustomerSyncService(
     private static bool IsActionableOptionalFailure(int? statusCode) =>
         statusCode is null or 401 or 403 or 429 or >= 500;
 
-    private sealed record RemoteResult(JsonElement? Value, string? Error, int? StatusCode);
+    private sealed record RemoteResult(JsonElement? Value, string? Error, int? StatusCode, string? Detail = null);
 
     internal sealed record NormalizedAccount(
         string Reference,

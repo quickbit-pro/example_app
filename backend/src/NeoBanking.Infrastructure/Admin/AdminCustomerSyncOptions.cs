@@ -30,6 +30,10 @@ public sealed class AdminCustomerSyncOptions
         return pause > max ? max : pause;
     }
 
+    public int BudgetsReprobeMinutes { get; set; } = 360;
+
+    public TimeSpan BudgetsReprobeInterval => TimeSpan.FromMinutes(Math.Clamp(BudgetsReprobeMinutes, 1, 10080));
+
     public TimeSpan RefreshInterval => TimeSpan.FromMinutes(Math.Clamp(RefreshMinutes, 1, 1440));
     public TimeSpan Backoff(int failures) => TimeSpan.FromMinutes(Math.Min(
         Math.Clamp(MaxBackoffMinutes, 1, 1440),

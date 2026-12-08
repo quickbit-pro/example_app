@@ -185,6 +185,265 @@ public sealed class AdminCustomerSyncTests
         Assert.Null(snapshot.LastSyncError);
     }
 
+    private const string CompanyNotEnabled =
+        """{"message":"EqualsMoney is not enabled for the authenticated company","code":"NOT_FOUND","status":404}""";
+
+    private const string CompanyNoCredentials =
+        """{"message":"EqualsMoney credentials not configured","code":"NOT_FOUND","status":404}""";
+
+    [Theory]
+    [InlineData(CompanyNotEnabled)]
+    [InlineData(CompanyNoCredentials)]
+    public async Task CompanyLevelEqualsUnavailable_SuppressesBudgetsForOtherCustomers(string detail)
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = detail };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Single(hoppa.BudgetRequests);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Single(hoppa.BudgetRequests);
+        // Rest of the sync is unaffected: accounts still project, no error recorded.
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == second);
+        Assert.Equal(1, snapshot.AccountCount);
+        Assert.Null(snapshot.LastSyncError);
+    }
+
+    [Fact]
+    public async Task WithNothingSuppressed_BudgetsAreRequestedAndProjected()
+    {
+        // Replaces the removed local-flag test: no local flag gates budgets, only learned platform suppression.
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var hoppa = new FakeHoppa();
+        await Service(db, hoppa, new TestClock()).SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount);
+    }
+
+    [Fact]
+    public async Task UserLevelBudgets404_DoesNotSuppressNextCustomer()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var hoppa = new FakeHoppa { MissingBudgets = true,
+            MissingBudgetsDetail = """{"message":"EqualsMoney account link not found for user 101","code":"NOT_FOUND","status":404}""" };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+    }
+
+    private const string UserLinkMissing =
+        """{"message":"EqualsMoney account link not found for user 101","code":"NOT_FOUND","status":404}""";
+
+    [Fact]
+    public async Task CustomerWithoutEqualsLink_IsNotAskedForBudgetsAgainUntilReprobe_OthersStillAre()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, first, default, bypassBudgetsSuppression: false);
+        Assert.Single(hoppa.BudgetRequests); // skipped, not re-asked
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == first);
+        Assert.Equal(1, snapshot.AccountCount); // accounts still projected from banking/accounts
+        Assert.Contains("EUR", snapshot.BalanceSummaryJson);
+        Assert.Null(snapshot.LastSyncError);
+
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // other customers unaffected
+
+        clock.Advance(360);
+        await service.SyncCustomerAsync(company, first, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count); // re-probed after the interval
+    }
+
+    [Fact]
+    public async Task CustomerLevelSuppression_ClearsWhenCustomerGetsBudgets_AndIsBypassedByForcedRefresh()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        hoppa.MissingBudgets = false; // customer got an Equals account
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: true);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // bypass probes despite suppression, success clears it
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
+    private const string BudgetsPayload =
+        """[{"budgetId":"b-1","name":"Main","status":"active","balances":[{"currency":"GBP","availableBalance":42}]}]""";
+
+    private static async Task RequestSync(NeoBankingDbContext db, Guid user, DateTimeOffset at)
+    {
+        // What WebhooksController does for account.created / budget.* events.
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == user);
+        snapshot.SyncRequestedAt = at;
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ChangeSignal_BypassesCustomerSuppression_OnWorkerPass_AndClearsItWhenLinked()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        // Customer gets provisioned; the webhook asks for a re-sync and the worker picks it up.
+        hoppa.MissingBudgets = false;
+        hoppa.BudgetsBody = BudgetsPayload;
+        clock.Advance(11);
+        await RequestSync(db, user, clock.GetUtcNow());
+        await service.SyncCompanyAsync(company, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync();
+        Assert.Contains("GBP", snapshot.BalanceSummaryJson);
+
+        // Suppression is cleared: a forced non-bypass sync with no signal still probes.
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task ChangeSignal_WhenStillUnlinked_ProbesOnceAndReArms()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(11);
+        await RequestSync(db, user, clock.GetUtcNow());
+        await service.SyncCompanyAsync(company, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // exactly one extra probe
+
+        clock.Advance(11);
+        await service.SyncCompanyAsync(company, default); // refresh interval elapsed, no new signal
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task WorkerPassWithoutChangeSignal_DoesNotProbeSuppressedCustomer()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = UserLinkMissing };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(11);
+            await service.SyncCompanyAsync(company, default);
+        }
+        Assert.Single(hoppa.BudgetRequests);
+        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount); // worker really re-synced
+    }
+
+    [Fact]
+    public async Task ChangeSignal_DoesNotBypassCompanyLevelSuppression()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default); // arms company suppression
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(11);
+        await RequestSync(db, second, clock.GetUtcNow());
+        await service.SyncCompanyAsync(company, default);
+        Assert.Single(hoppa.BudgetRequests); // signalled customer still skipped at company level
+    }
+
+    [Fact]
+    public async Task BudgetsAreReprobedAfterInterval_AndSuccessfulProbeClearsSuppressionForOtherCustomers()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        clock.Advance(359);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(2); // past the 6 hour default
+        hoppa.MissingBudgets = false; // Equals got enabled on the platform
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(3, hoppa.BudgetRequests.Count); // suppression cleared
+    }
+
+    [Fact]
+    public async Task ReprobeThatStillGetsCompanyLevel404_ReArmsSuppression()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, first, default);
+        clock.Advance(361);
+        await service.SyncCustomerAsync(company, second, default); // re-probe, still not enabled
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // re-armed: no new request
+    }
+
+    [Fact]
+    public async Task ForcedSingleCustomerRefresh_ProbesDespiteSuppression_AndReArmsOnCompanyLevel404()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var third = await AddUser(db, company, "303");
+        var hoppa = new FakeHoppa { MissingBudgets = true, MissingBudgetsDetail = CompanyNotEnabled };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default); // arms suppression
+        Assert.Single(hoppa.BudgetRequests);
+
+        // Single-customer admin refresh bypasses the suppression window.
+        await service.SyncCustomerAsync(company, second, default, bypassBudgetsSuppression: true);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // probed despite suppression
+        await service.SyncCustomerAsync(company, third, default);
+        Assert.Equal(2, hoppa.BudgetRequests.Count); // still armed after the forced probe's company-level 404
+    }
+
     [Fact]
     public async Task SignedWebhookInvalidatesOnlyItsCustomer_AndKeepsRetrySchedule()
     {
@@ -398,6 +657,9 @@ public sealed class AdminCustomerSyncTests
         public TimeSpan? FailureRetryAfter;
         public int TotalCalls;
         public bool MissingBudgets;
+        public string? MissingBudgetsDetail;
+        public string? BudgetsBody;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> BudgetRequests = new();
         public TaskCompletionSource? Started;
         public TaskCompletionSource? Release;
 
@@ -411,12 +673,14 @@ public sealed class AdminCustomerSyncTests
                 if (Release is not null) await Release.Task.WaitAsync(cancellationToken);
             }
             if (request.Path == "/api/v2/users") Interlocked.Increment(ref DiscoveryCalls);
+            if (request.Path.EndsWith("/budgets")) BudgetRequests.Enqueue(request.Path);
             if (MissingBudgets && request.Path.EndsWith("/budgets"))
-                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404));
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404, MissingBudgetsDetail));
             if (FailureStatus is { } status)
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.failure", "Unavailable", status) { RetryAfter = FailureRetryAfter });
             var body = request.Path switch
             {
+                var path when BudgetsBody is not null && path.EndsWith("/budgets") => BudgetsBody,
                 "/api/v2/users" => """{"users":[],"totalPages":1}""",
                 "/api/v2/banking/accounts" => """[{"id":"account-1","status":"active","balance":100,"currency":"EUR"}]""",
                 "/api/v2/cards" => """[{"id":"card-1","status":"active"}]""",

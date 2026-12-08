@@ -192,7 +192,8 @@ public sealed class AdminOperationsController(
             return MissingCompany();
         }
 
-        var refreshed = await syncService.SyncCustomerAsync(companyId, userId, cancellationToken);
+        var refreshed = await syncService.SyncCustomerAsync(
+            companyId, userId, cancellationToken, bypassBudgetsSuppression: true);
         return refreshed
             ? Accepted(new { message = "Customer data has been refreshed.", refreshedAt = DateTimeOffset.UtcNow })
             : NotFound(new { message = "Customer was not found." });
@@ -262,7 +263,8 @@ public sealed class AdminOperationsController(
         var startedAt = DateTimeOffset.UtcNow;
         if (customerId is { } single)
         {
-            var refreshedOne = await syncService.SyncCustomerAsync(companyId, single, cancellationToken);
+            var refreshedOne = await syncService.SyncCustomerAsync(
+                companyId, single, cancellationToken, bypassBudgetsSuppression: true);
             return refreshedOne
                 ? Ok(new { refreshed = 1, failed = 0, remaining = 0, refreshedAt = DateTimeOffset.UtcNow })
                 : NotFound(new { message = "Customer was not found." });
