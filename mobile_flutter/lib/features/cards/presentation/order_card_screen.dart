@@ -1245,6 +1245,7 @@ class _OrderableCardType {
     this.replacementFee,
     this.customerPaysProduction = false,
     this.customerPaysShipping = false,
+    this.isRecommended = false,
   });
 
   final String name;
@@ -1271,6 +1272,9 @@ class _OrderableCardType {
   final bool customerPaysProduction;
   final bool customerPaysShipping;
 
+  /// Marked by the programme admin; listed first and badged.
+  final bool isRecommended;
+
   bool get canOrder =>
       cardTypeId != null || (productCode != null && productCode!.isNotEmpty);
 
@@ -1296,11 +1300,17 @@ List<_OrderableCardType> _cardOptionsForTier(PlatformResource tier) {
     'Cards',
   ]);
 
-  return cards
+  final options = cards
       .where((card) => _boolValue(card, const ['isActive', 'active']) != false)
       .map(_cardOptionFromMap)
       .whereType<_OrderableCardType>()
       .toList();
+
+  // Recommended first; everything else keeps the order the programme sent.
+  return [
+    ...options.where((option) => option.isRecommended),
+    ...options.where((option) => !option.isRecommended),
+  ];
 }
 
 PlatformResource _tierWithCardOptions(
@@ -1552,6 +1562,11 @@ _OrderableCardType? _cardOptionFromMap(Map<String, dynamic> json) {
         ]) ??
         false,
     customerPaysShipping: customerPaysShipping,
+    isRecommended: _boolValue(cardType, const [
+          'isRecommended',
+          'IsRecommended',
+        ]) ??
+        false,
     details: [
       isVirtual ? 'Virtual' : 'Physical',
       if (description != null) friendlyStatus(description),
@@ -2117,7 +2132,7 @@ class _CardTypePickerTile extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Semantics(
       label:
-          '${option.name}, ${option.currency}, ${option.isVirtual ? context.tr('Virtual') : context.tr('Physical')}',
+          '${option.name}, ${option.currency}, ${option.isVirtual ? context.tr('Virtual') : context.tr('Physical')}${option.isRecommended ? ', ${context.tr('Recommended')}' : ''}',
       checked: selected,
       inMutuallyExclusiveGroup: true,
       enabled: option.canOrder,
@@ -2174,6 +2189,31 @@ class _CardTypePickerTile extends StatelessWidget {
                       color: selected ? colors.primary : colors.onSurface,
                       size: 22,
                     ),
+                  if (option.isRecommended) ...[
+                    const SizedBox(width: 8),
+                    // In the header row: the tile list has a fixed height.
+                    Flexible(
+                      child: Container(
+                        key: const ValueKey('card-option-recommended'),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          context.tr('Recommended'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: colors.onPrimary,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   const Spacer(),
                   if (selected)
                     Icon(Icons.check_circle, color: colors.primary, size: 20),
