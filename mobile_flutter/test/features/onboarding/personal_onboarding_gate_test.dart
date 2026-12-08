@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_flutter/core/api/dio_provider.dart';
+import 'package:mobile_flutter/core/models/banking_models.dart';
+import 'package:mobile_flutter/features/banking/application/banking_providers.dart';
 import 'package:mobile_flutter/features/onboarding/presentation/personal_onboarding_gate.dart';
 
 void main() {
@@ -29,6 +31,60 @@ void main() {
     return dio;
   }
 
+  DashboardSnapshot dashboard(String accountType) => DashboardSnapshot(
+      profile: UserProfile(
+          id: '1',
+          name: 'Test',
+          email: 'test@example.com',
+          accountType: accountType,
+          kycStatus: 'pending',
+          businessStatus: 'not_started',
+          onboardingStatus: 'not_started'),
+      accounts: const [],
+      cards: const [],
+      transactions: const [],
+      onboarding: const []);
+
+  // The route-level gate: PAY_GATE_1 would block a personal account.
+  Future<List<String>> mountRoute(WidgetTester tester,
+      {String? accountType}) async {
+    final paths = <String>[];
+    await tester.pumpWidget(ProviderScope(
+        overrides: [
+          dioProvider.overrideWithValue(backend(
+              'PAY_GATE_1', {'inviteRequired': false},
+              observe: (r) => paths.add(r.path))),
+          dashboardProvider.overrideWith((ref) => accountType == null
+              ? throw StateError('dashboard unavailable')
+              : dashboard(accountType)),
+        ],
+        child: const MaterialApp(
+            home: AccountOnboardingGate(
+                banking: true,
+                child: Scaffold(body: Text('Saved questionnaire'))))));
+    await tester.pumpAndSettle();
+    return paths;
+  }
+
+  testWidgets('business account skips the personal onboarding checks',
+      (tester) async {
+    final paths = await mountRoute(tester, accountType: 'business');
+    expect(find.text('Saved questionnaire'), findsOneWidget);
+    expect(paths, isEmpty);
+  });
+  testWidgets('personal account still gets the personal onboarding checks',
+      (tester) async {
+    final paths = await mountRoute(tester, accountType: 'personal');
+    expect(find.text('Saved questionnaire'), findsNothing);
+    expect(find.text('Review payment'), findsOneWidget);
+    expect(paths, contains('$personalOnboardingRoot/requirements'));
+  });
+  testWidgets('unknown account type keeps the personal onboarding checks',
+      (tester) async {
+    await mountRoute(tester);
+    expect(find.text('Saved questionnaire'), findsNothing);
+    expect(find.text('Review payment'), findsOneWidget);
+  });
   testWidgets('free tier without invite resumes the saved questionnaire',
       (tester) async {
     await mount(tester, backend('START_KYC2', {'inviteRequired': false}));

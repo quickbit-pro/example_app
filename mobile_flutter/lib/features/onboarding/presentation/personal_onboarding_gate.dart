@@ -11,6 +11,7 @@ import '../../platform/presentation/tiers_screen.dart'
     show tierIdOf, tierTitleOf;
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/api/dio_provider.dart';
+import '../../banking/application/banking_providers.dart';
 import 'onboarding_stripe.dart';
 
 const personalOnboardingRoot = '/api/v1/mobile/onboarding';
@@ -22,6 +23,27 @@ Map<String, dynamic> onboardingObject(dynamic value) {
     return MapEntry(
         name.isEmpty ? name : name[0].toLowerCase() + name.substring(1), value);
   });
+}
+
+/// For routes both account types can open. Business accounts onboard on the
+/// Business screen and the personal requirements endpoint rejects them, so
+/// they skip [PersonalOnboardingGate]. If the account type cannot be loaded,
+/// the personal checks stay in place.
+class AccountOnboardingGate extends ConsumerWidget {
+  const AccountOnboardingGate(
+      {required this.child, this.banking = false, super.key});
+  final Widget child;
+  final bool banking;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final dashboard = ref.watch(dashboardProvider);
+    if (!dashboard.hasValue && dashboard.isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (dashboard.valueOrNull?.profile.isBusinessAccount == true) return child;
+    return PersonalOnboardingGate(banking: banking, child: child);
+  }
 }
 
 /// Uses the same invite and payment gates as the dashboard. Only server status unlocks access.

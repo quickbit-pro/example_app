@@ -207,7 +207,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: AppRoutes.kyc,
             builder: (context, state) =>
-                const PersonalOnboardingGate(child: KycScreen()),
+                const AccountOnboardingGate(child: KycScreen()),
           ),
           GoRoute(
             path: AppRoutes.kycStatus,
@@ -219,7 +219,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: AppRoutes.bankingOnboarding,
-            builder: (context, state) => const PersonalOnboardingGate(
+            builder: (context, state) => const AccountOnboardingGate(
                 banking: true, child: OnboardingBankingScreen()),
           ),
           GoRoute(
