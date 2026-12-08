@@ -96,7 +96,10 @@ void main(){
   expect(find.textContaining('Disabled recipient'),findsNothing);expect(find.textContaining('Masked recipient'),findsNothing);
   await tester.tap(find.textContaining('Jane Doe').last);await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextField).first,'10');await tester.tap(find.text('Get quote'));await tester.pumpAndSettle();
-  expect(api.bank?['accountNumber'],'DE89370400440532013000');expect(api.bank?['firstName'],'Jane');expect(api.bank?['country'],'DE');
+  // A saved recipient carries no BIC, and a EUR account needs one before a quote is asked for.
+  expect(api.bank,isNull);expect(find.textContaining('Enter the BIC / SWIFT code'),findsOneWidget);
+  await tester.enterText(find.byKey(const ValueKey('bank-bic')),'coba deff');await tester.tap(find.text('Get quote'));await tester.pumpAndSettle();
+  expect(api.bank?['accountNumber'],'DE89370400440532013000');expect(api.bank?['bic'],'COBADEFF');expect(api.bank?['firstName'],'Jane');expect(api.bank?['country'],'DE');
   expect(tester.takeException(),isNull);await tester.pumpWidget(const SizedBox());
  });
 }

@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}. {p1} dari {p2} persyaratan terpenuhi.",
   "Request account closure": "Ajukan penutupan akun",
   "Ask support to close your account": "Minta dukungan menutup akun Anda",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Tim dukungan kami akan meninjau permintaan Anda dan menghubungi Anda untuk konfirmasi sebelum apa pun ditutup. Akun Anda tetap terbuka hingga saat itu."
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Tim dukungan kami akan meninjau permintaan Anda dan menghubungi Anda untuk konfirmasi sebelum apa pun ditutup. Akun Anda tetap terbuka hingga saat itu.",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "Masukkan kode BIC/SWIFT rekening bank ini (8 atau 11 karakter)."
 }

@@ -156,6 +156,10 @@ class ExchangeFieldLabel extends StatelessWidget {
       );
 }
 
+/// A BIC is 8 or 11 characters: six letters, then letters or digits.
+bool exchangeBicValid(Object? bic) => RegExp(r'^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$')
+    .hasMatch((bic ?? '').toString().replaceAll(RegExp(r'\s'), '').toUpperCase());
+
 bool exchangeBankComplete(Map<String, dynamic> bank) {
   final iban = (bank['accountNumber'] ?? '')
       .toString()
@@ -197,6 +201,7 @@ class ExchangeBankFields extends StatelessWidget {
         for (final field in const {
           'name': 'Destination name',
           'accountNumber': 'IBAN',
+          'bic': 'SWIFT/BIC',
           'bankName': 'Bank name',
           'accountHolderName': 'Account holder'
         }.entries)
@@ -211,7 +216,8 @@ class ExchangeBankFields extends StatelessWidget {
                       decoration: const InputDecoration(),
                       onChanged: (v) => onChanged({
                             ...value,
-                            field.key: field.key == 'accountNumber'
+                            field.key: field.key == 'accountNumber' ||
+                                    field.key == 'bic'
                                 ? v.replaceAll(RegExp(r'\s'), '').toUpperCase()
                                 : v.trim()
                           })))),

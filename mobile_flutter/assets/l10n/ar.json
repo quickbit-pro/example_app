@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}. تم استيفاء متطلبات {p1} من {p2}.",
   "Request account closure": "طلب إغلاق الحساب",
   "Ask support to close your account": "اطلب من الدعم إغلاق حسابك",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "سيراجع فريق الدعم طلبك ويتواصل معك للتأكيد قبل إغلاق أي شيء. يبقى حسابك مفتوحًا حتى ذلك الحين."
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "سيراجع فريق الدعم طلبك ويتواصل معك للتأكيد قبل إغلاق أي شيء. يبقى حسابك مفتوحًا حتى ذلك الحين.",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "أدخل رمز BIC/SWIFT لهذا الحساب المصرفي (8 أو 11 حرفًا)."
 }

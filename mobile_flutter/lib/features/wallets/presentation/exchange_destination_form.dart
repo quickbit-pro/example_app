@@ -36,6 +36,7 @@ class _ExchangeDestinationFormState
       confirmed &&
       (widget.bank
           ? exchangeBankComplete(bank) &&
+              (currency != 'EUR' || exchangeBicValid(bank['bic'])) &&
               (bank['accountNumber'] as String)
                   .startsWith(bank['country'] as String)
           : name.trim().isNotEmpty && name.length <= 100 && addressValid);
@@ -53,6 +54,7 @@ class _ExchangeDestinationFormState
               'name': bank['name'],
               'currency': currency,
               'account_number': bank['accountNumber'],
+              if ((bank['bic'] ?? '').toString().isNotEmpty) 'bic': bank['bic'],
               'bank_name': bank['bankName'],
               'account_holder_name': bank['accountHolderName'],
               'country': bank['country'],

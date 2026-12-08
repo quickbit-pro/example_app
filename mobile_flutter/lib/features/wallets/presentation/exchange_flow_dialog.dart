@@ -412,6 +412,15 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
           error = context.tr('Enter a valid IBAN and complete the bank destination.'));
       return;
     }
+    // The exchange refuses a EUR bank account without a BIC.
+    if (needsBank &&
+        savedBank == null &&
+        destination?.currency == 'EUR' &&
+        !exchangeBicValid(bank['bic'])) {
+      setState(() => error = context
+          .tr('Enter the BIC / SWIFT code of this bank account (8 or 11 characters).'));
+      return;
+    }
     if (widget.flow == ExchangeFlow.withdraw &&
         source!.isCrypto &&
         address.trim().isEmpty) {
@@ -1011,6 +1020,7 @@ class _ExchangeFlowDialogState extends ConsumerState<ExchangeFlowDialog> {
                                           ? ''
                                           : 'Fiat receiving account',
                                       'accountNumber': r?.accountNumber ?? '',
+                                      'bic': r?.swift ?? '',
                                       'bankName': r?.bankName ?? '',
                                       'accountHolderName': r?.holder ?? '',
                                       'country': r == null

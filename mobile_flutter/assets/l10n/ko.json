@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}. 요구사항 {p2}개 중 {p1}개 충족.",
   "Request account closure": "계정 해지 요청",
   "Ask support to close your account": "고객 지원팀에 계정 해지를 요청합니다",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "지원팀이 요청을 검토하고 해지 전에 확인을 위해 연락드립니다. 그때까지 계정은 그대로 유지됩니다."
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "지원팀이 요청을 검토하고 해지 전에 확인을 위해 연락드립니다. 그때까지 계정은 그대로 유지됩니다.",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "이 은행 계좌의 BIC/SWIFT 코드를 입력하세요(8자 또는 11자)."
 }

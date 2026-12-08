@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}. {p2} gereksiniminin {p1}'i karşılandı.",
   "Request account closure": "Hesabı kapatma talebi",
   "Ask support to close your account": "Destekten hesabınızı kapatmasını isteyin",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Destek ekibimiz talebinizi inceleyecek ve herhangi bir şey kapatılmadan önce onay için sizinle iletişime geçecek. O zamana kadar hesabınız açık kalır."
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "Destek ekibimiz talebinizi inceleyecek ve herhangi bir şey kapatılmadan önce onay için sizinle iletişime geçecek. O zamana kadar hesabınız açık kalır.",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "Bu banka hesabının BIC/SWIFT kodunu girin (8 veya 11 karakter)."
 }

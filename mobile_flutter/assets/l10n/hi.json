@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}. {p2} में से {p1} आवश्यकताएँ पूरी की गईं।",
   "Request account closure": "खाता बंद करने का अनुरोध करें",
   "Ask support to close your account": "सहायता टीम से अपना खाता बंद करने को कहें",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "हमारी सहायता टीम आपके अनुरोध की समीक्षा करेगी और कुछ भी बंद करने से पहले पुष्टि के लिए आपसे संपर्क करेगी। तब तक आपका खाता खुला रहेगा।"
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "हमारी सहायता टीम आपके अनुरोध की समीक्षा करेगी और कुछ भी बंद करने से पहले पुष्टि के लिए आपसे संपर्क करेगी। तब तक आपका खाता खुला रहेगा।",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "इस बैंक खाते का BIC/SWIFT कोड दर्ज करें (8 या 11 अक्षर)।"
 }

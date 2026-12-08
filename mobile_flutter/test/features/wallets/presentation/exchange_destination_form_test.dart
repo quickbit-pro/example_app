@@ -169,12 +169,20 @@ void main() {
     await t.enterText(find.byKey(const ValueKey('bank-accountNumber')),
         'DE89 3704 0044 0532 0130 00');
     await confirm(t);
+    // A EUR account cannot be saved without its BIC.
+    expect(t.widget<FilledButton>(save).onPressed, isNull);
+    await t.enterText(find.byKey(const ValueKey('bank-bic')), 'coba1');
+    await confirm(t);
+    expect(t.widget<FilledButton>(save).onPressed, isNull);
+    await t.enterText(find.byKey(const ValueKey('bank-bic')), 'coba deff xxx');
+    await confirm(t);
     await t.tap(save);
     await t.pumpAndSettle();
     expect(api.saved, {
       'name': 'My bank',
       'currency': 'EUR',
       'account_number': 'DE89370400440532013000',
+      'bic': 'COBADEFFXXX',
       'bank_name': 'Bank',
       'account_holder_name': 'Jane Doe',
       'country': 'DE',

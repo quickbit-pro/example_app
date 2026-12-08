@@ -4249,5 +4249,6 @@
   "{p0}. {p1} of {p2} requirements met.": "{p0}。{p2} 要件のうち {p1} が満たされました。",
   "Request account closure": "アカウント解約をリクエスト",
   "Ask support to close your account": "サポートにアカウントの解約を依頼します",
-  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "サポートチームがリクエストを確認し、手続きを進める前に確認のためご連絡します。それまでアカウントは有効のままです。"
+  "Our support team will review your request and contact you to confirm before anything is closed. Your account stays open until then.": "サポートチームがリクエストを確認し、手続きを進める前に確認のためご連絡します。それまでアカウントは有効のままです。",
+  "Enter the BIC / SWIFT code of this bank account (8 or 11 characters).": "この銀行口座のBIC/SWIFTコードを入力してください(8文字または11文字)。"
 }
