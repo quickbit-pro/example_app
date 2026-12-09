@@ -153,7 +153,13 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             return MissingIdentity<JsonElement?>();
         }
 
-        using var form = BuildDocumentForm(request);
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], cancellationToken);
+        if (fileError is not null)
+        {
+            return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
+        }
+
+        using var form = BuildDocumentForm(request, files);
 
         return ToActionResult(await SendBusinessRequestAsync(
             userId,
@@ -197,7 +203,13 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             return MissingIdentity<JsonElement?>();
         }
 
-        using var form = BuildDocumentForm(request);
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], cancellationToken);
+        if (fileError is not null)
+        {
+            return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
+        }
+
+        using var form = BuildDocumentForm(request, files);
         form.Add(new StringContent(associatedPersonId), "AssociatedPersonId");
 
         return ToActionResult(await SendBusinessRequestAsync(
@@ -395,7 +407,8 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             : "personal";
     }
 
-    private static MultipartFormDataContent BuildDocumentForm(BusinessOnboardingDocumentFormDto request)
+    private static MultipartFormDataContent BuildDocumentForm(
+        BusinessOnboardingDocumentFormDto request, IReadOnlyList<NeoBanking.Api.Documents.CheckedUpload> files)
     {
         var form = new MultipartFormDataContent();
         if (!string.IsNullOrWhiteSpace(request.Purpose))
@@ -403,15 +416,9 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             form.Add(new StringContent(request.Purpose), "Purpose");
         }
 
-        if (request.File is not null)
+        foreach (var file in files)
         {
-            var content = new StreamContent(request.File.OpenReadStream());
-            if (!string.IsNullOrWhiteSpace(request.File.ContentType))
-            {
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(request.File.ContentType);
-            }
-
-            form.Add(content, "File", request.File.FileName);
+            form.Add(file.ToContent(), "File", file.FileName);
         }
 
         return form;

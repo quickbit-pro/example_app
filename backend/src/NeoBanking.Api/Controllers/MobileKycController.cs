@@ -73,7 +73,14 @@ public sealed class MobileKycController : ApiControllerBase
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(validationError));
         }
 
-        using var form = BuildEqualsMoneyDocumentForm(request, EqualsMoneyDocumentFormShape.PublicApi);
+        // Checked once, on the bytes; both attempts below send exactly what passed.
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync(request.GetFiles(), cancellationToken);
+        if (fileError is not null)
+        {
+            return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
+        }
+
+        using var form = BuildEqualsMoneyDocumentForm(request, EqualsMoneyDocumentFormShape.PublicApi, files);
         var result = await _proxyHoppa.ExecuteAsync(
             new ProxyHoppaRequestCommand<MultipartFormDataContent>
             {
@@ -87,7 +94,7 @@ public sealed class MobileKycController : ApiControllerBase
 
         if (!result.IsSuccess && IsRetriableEqualsMoneyDocumentUploadFailure(result.Error?.StatusCode))
         {
-            using var hoppaForm = BuildEqualsMoneyDocumentForm(request, EqualsMoneyDocumentFormShape.Legacy);
+            using var hoppaForm = BuildEqualsMoneyDocumentForm(request, EqualsMoneyDocumentFormShape.Legacy, files);
             result = await _proxyHoppa.ExecuteAsync(
                 new ProxyHoppaRequestCommand<MultipartFormDataContent>
                 {
@@ -351,7 +358,8 @@ public sealed class MobileKycController : ApiControllerBase
 
     private static MultipartFormDataContent BuildEqualsMoneyDocumentForm(
         EqualsMoneyAdditionalDocumentFormDto request,
-        EqualsMoneyDocumentFormShape shape)
+        EqualsMoneyDocumentFormShape shape,
+        IReadOnlyList<NeoBanking.Api.Documents.CheckedUpload> files)
     {
         var form = new MultipartFormDataContent();
         form.Add(
@@ -371,39 +379,15 @@ public sealed class MobileKycController : ApiControllerBase
                 "applicationId");
         }
 
-        foreach (var file in request.GetFiles())
+        foreach (var file in files)
         {
-            var content = new StreamContent(file.OpenReadStream());
-            var contentType = NormalizeDocumentContentType(file);
-            if (!string.IsNullOrWhiteSpace(contentType))
-            {
-                content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
-            }
-
             form.Add(
-                content,
+                file.ToContent(),
                 shape == EqualsMoneyDocumentFormShape.PublicApi ? "Files" : "file",
                 file.FileName);
         }
 
         return form;
-    }
-
-    private static string? NormalizeDocumentContentType(IFormFile file)
-    {
-        if (!string.IsNullOrWhiteSpace(file.ContentType) &&
-            !string.Equals(file.ContentType, "application/octet-stream", StringComparison.OrdinalIgnoreCase))
-        {
-            return file.ContentType;
-        }
-
-        return Path.GetExtension(file.FileName).ToLowerInvariant() switch
-        {
-            ".jpg" or ".jpeg" => "image/jpeg",
-            ".png" => "image/png",
-            ".pdf" => "application/pdf",
-            _ => file.ContentType
-        };
     }
 
     private static bool IsRetriableEqualsMoneyDocumentUploadFailure(int? statusCode)

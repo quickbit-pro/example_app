@@ -96,6 +96,14 @@ public sealed class MobileBankingController : ApiControllerBase
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(validationError));
         }
 
+        var (proofFiles, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.ProofOfAddress], cancellationToken);
+        fileError ??= string.IsNullOrWhiteSpace(request.ProofOfAddressImage)
+            ? null : NeoBanking.Api.Documents.UploadGate.CheckBase64Image(request.ProofOfAddressImage);
+        if (fileError is not null)
+        {
+            return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
+        }
+
         // Use the authenticated user's live identity decision, never a caller flag.
         var identity = await _proxyHoppa.ExecuteAsync(new ProxyHoppaRequestCommand<object?>
         {
@@ -116,7 +124,7 @@ public sealed class MobileBankingController : ApiControllerBase
                 StatusCodes.Status403Forbidden)));
         }
 
-        using var form = BuildEqualsMoneyOnboardingForm(request);
+        using var form = BuildEqualsMoneyOnboardingForm(request, proofFiles);
 
         return ToActionResult(await SendUserRequestAsync(
             userId,
@@ -1102,7 +1110,8 @@ public sealed class MobileBankingController : ApiControllerBase
         }
     }
 
-    private static MultipartFormDataContent BuildEqualsMoneyOnboardingForm(EqualsMoneyOnboardingFormDto request)
+    private static MultipartFormDataContent BuildEqualsMoneyOnboardingForm(
+        EqualsMoneyOnboardingFormDto request, IReadOnlyList<NeoBanking.Api.Documents.CheckedUpload> proofFiles)
     {
         var form = new MultipartFormDataContent();
 
@@ -1118,7 +1127,10 @@ public sealed class MobileBankingController : ApiControllerBase
         AddValue(form, "NumberOfCardsRequired", request.NumberOfCardsRequired);
         AddValue(form, "AtmWithdrawalsRequired", request.AtmWithdrawalsRequired);
         AddValue(form, "ProofOfAddressImage", request.ProofOfAddressImage);
-        AddFile(form, "ProofOfAddress", request.ProofOfAddress);
+        foreach (var file in proofFiles)
+        {
+            form.Add(file.ToContent(), "ProofOfAddress", file.FileName);
+        }
 
         return form;
     }
@@ -1231,22 +1243,6 @@ public sealed class MobileBankingController : ApiControllerBase
         }
 
         form.Add(new StringContent(value.ToString()!), name);
-    }
-
-    private static void AddFile(MultipartFormDataContent form, string name, IFormFile? file)
-    {
-        if (file is null)
-        {
-            return;
-        }
-
-        var content = new StreamContent(file.OpenReadStream());
-        if (!string.IsNullOrWhiteSpace(file.ContentType))
-        {
-            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
-        }
-
-        form.Add(content, name, file.FileName);
     }
 }
 
