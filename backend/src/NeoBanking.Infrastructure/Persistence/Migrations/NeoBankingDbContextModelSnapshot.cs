@@ -2383,6 +2383,17 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.Property<string>("TandemMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("TandemStatusAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TandemSubmissionId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("timestamp with time zone")
@@ -2394,6 +2405,10 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CompanyInstallationId");
+
+                    b.HasIndex("TandemMessageId");
+
+                    b.HasIndex("TandemSubmissionId");
 
                     b.HasIndex("UserId");
 
@@ -2428,6 +2443,24 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsAdmin")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("TandemAttemptCount")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("TandemError")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("TandemMessageId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("TandemNextAttemptAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("TandemSyncStatus")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<Guid>("TicketId")
                         .HasColumnType("uuid");
 
@@ -2435,6 +2468,12 @@ namespace NeoBanking.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("TandemMessageId")
+                        .IsUnique();
+
+                    b.HasIndex("TandemSyncStatus", "TandemNextAttemptAt")
+                        .HasFilter("\"TandemSyncStatus\" = 'pending'");
 
                     b.HasIndex("TicketId", "CreatedAt");
 

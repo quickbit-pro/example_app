@@ -157,6 +157,15 @@ builder.Services.AddHttpClient<AssistantService>(client => client.Timeout = Time
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddSingleton<FirebasePushSender>();
 builder.Services.AddHostedService<PushNotificationDispatcher>();
+builder.Services.AddHttpClient<NeoBanking.Api.Support.Tandem.ITandemClient, NeoBanking.Api.Support.Tandem.TandemClient>((provider, client) =>
+    {
+        var seconds = provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<NeoBanking.Infrastructure.Tandem.TandemOptions>>().Value.TimeoutSeconds;
+        client.Timeout = TimeSpan.FromSeconds(seconds > 0 ? seconds : 20);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddScoped<NeoBanking.Api.Support.Tandem.TandemSupportSender>();
+builder.Services.AddScoped<NeoBanking.Api.Support.Tandem.TandemWebhookProcessor>();
+builder.Services.AddHostedService<NeoBanking.Api.Support.Tandem.TandemSupportDispatcher>();
 builder.Services.AddHostedService<NeoBanking.Infrastructure.Referrals.ReferralAttributionDispatcher>();
 builder.Services.AddScoped<AuthEmailNotifier>();
 builder.Services.AddTransactionalEmailDispatcher();
