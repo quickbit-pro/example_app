@@ -85,6 +85,13 @@ public sealed class TandemSupportBridgeTests
         Assert.EndsWith("We are checking.", reply.Body);
         Assert.Equal("app_admin", reply.Metafields!["author"]);
 
+        // Support sees the platform's user number when the account has one; the app's own id moves to a metafield.
+        var mapped = TandemSupportPayloads.Request(ticket, first, null, " 1207 ");
+        Assert.Equal(new TandemEndUser("1207", "Jane Doe", "jane@example.test"), mapped.EndUser);
+        Assert.Equal(user.Id.ToString(), mapped.Metafields!["appUserId"]);
+        Assert.Equal("1207", TandemSupportPayloads.Reply(ticket, admin, "1207").EndUser!.Id);
+        Assert.False(request.Metafields.ContainsKey("appUserId"));
+
         // Tandem rejects unknown fields and bad addresses outright: nulls are dropped, odd emails are not sent.
         user.Email = "not an email";
         user.DisplayName = null;

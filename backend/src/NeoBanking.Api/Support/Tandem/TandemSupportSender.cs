@@ -33,9 +33,22 @@ public sealed class TandemSupportSender(
             .OrderBy(x => x.CreatedAt).ThenBy(x => x.Id).Take(25)
             .ToListAsync(cancellationToken);
 
+        // Support works with the platform's user number, not this app's own account id.
+        var userIds = due.Select(x => x.Ticket!.UserId).Distinct().ToList();
+        var platformUserIds = (await db.ProviderMappings.AsNoTracking()
+                .Where(m => userIds.Contains(m.InternalEntityId) && m.InternalEntityType == "user" &&
+                            m.Provider == "hoppa" && m.ProviderEntityType == "user")
+                .Select(m => new { m.CompanyInstallationId, m.InternalEntityId, m.ProviderEntityId })
+                .ToListAsync(cancellationToken))
+            .GroupBy(m => (m.CompanyInstallationId, m.InternalEntityId))
+            // An account with two mappings is ambiguous: send the app's own id rather than guess.
+            .Where(g => g.Count() == 1)
+            .ToDictionary(g => g.Key, g => g.Single().ProviderEntityId);
+
         foreach (var message in due)
         {
             var ticket = message.Ticket!;
+            platformUserIds.TryGetValue((ticket.CompanyInstallationId, ticket.UserId), out var platformUserId);
             try
             {
                 if (ticket.TandemMessageId is null)
@@ -46,7 +59,7 @@ public sealed class TandemSupportSender(
                         await DeferAsync(message, now + WaitForOpener, cancellationToken);
                         continue;
                     }
-                    var created = await tandem.CreateRequestAsync(TandemSupportPayloads.Request(ticket, message, options.Value.Service), cancellationToken);
+                    var created = await tandem.CreateRequestAsync(TandemSupportPayloads.Request(ticket, message, options.Value.Service, platformUserId), cancellationToken);
                     await db.SupportTickets.Where(x => x.Id == ticket.Id).ExecuteUpdateAsync(set => set
                         .SetProperty(x => x.TandemSubmissionId, created.SubmissionId)
                         .SetProperty(x => x.TandemMessageId, created.MessageId), cancellationToken);
@@ -56,7 +69,7 @@ public sealed class TandemSupportSender(
                 }
                 else
                 {
-                    var id = await tandem.PostMessageAsync(TandemSupportPayloads.Reply(ticket, message), cancellationToken);
+                    var id = await tandem.PostMessageAsync(TandemSupportPayloads.Reply(ticket, message, platformUserId), cancellationToken);
                     await MarkSentAsync(message, id, cancellationToken);
                 }
             }
@@ -120,21 +133,22 @@ public sealed class TandemSupportSender(
 
 public static class TandemSupportPayloads
 {
-    public static TandemCreateRequest Request(SupportTicket ticket, SupportTicketMessage message, string? service) => new(
+    public static TandemCreateRequest Request(
+        SupportTicket ticket, SupportTicketMessage message, string? service, string? platformUserId = null) => new(
         RequestId: ticket.Id.ToString(),
         What: Limit(ticket.Subject, 300),
         Body: Body(message),
         Importance: "normal",
         Service: string.IsNullOrWhiteSpace(service) ? null : Limit(service.Trim(), 300),
-        EndUser: EndUser(ticket),
-        Metafields: Metafields(ticket, message));
+        EndUser: EndUser(ticket, platformUserId),
+        Metafields: Metafields(ticket, message, platformUserId));
 
-    public static TandemPostMessage Reply(SupportTicket ticket, SupportTicketMessage message) => new(
+    public static TandemPostMessage Reply(SupportTicket ticket, SupportTicketMessage message, string? platformUserId = null) => new(
         RequestId: message.Id.ToString(),
         Body: Body(message),
         ParentMessageId: ticket.TandemMessageId!,
-        EndUser: EndUser(ticket),
-        Metafields: Metafields(ticket, message));
+        EndUser: EndUser(ticket, platformUserId),
+        Metafields: Metafields(ticket, message, platformUserId));
 
     /// <summary>The reference the customer sees in the app, so support can quote it back.</summary>
     public static string Reference(Guid ticketId)
@@ -146,18 +160,22 @@ public static class TandemSupportPayloads
     private static string Body(SupportTicketMessage message) =>
         message.IsAdmin ? TandemSupportSender.AdminPrefix + message.Body : message.Body;
 
-    private static TandemEndUser EndUser(SupportTicket ticket)
+    /// <summary>
+    /// The customer as support knows them: the platform's user number when the account has one,
+    /// otherwise this app's own account id.
+    /// </summary>
+    private static TandemEndUser EndUser(SupportTicket ticket, string? platformUserId)
     {
         var name = ticket.User?.DisplayName?.Trim();
         var email = ticket.User?.Email?.Trim();
         return new TandemEndUser(
-            ticket.UserId.ToString(),
+            string.IsNullOrWhiteSpace(platformUserId) ? ticket.UserId.ToString() : Limit(platformUserId.Trim(), 200),
             string.IsNullOrEmpty(name) ? null : Limit(name, 200),
             // Tandem rejects the whole call for an address it does not accept, so only plain ones are sent.
             string.IsNullOrEmpty(email) || email.Length > 254 || !PlainEmail().IsMatch(email) ? null : email);
     }
 
-    private static Dictionary<string, string> Metafields(SupportTicket ticket, SupportTicketMessage message)
+    private static Dictionary<string, string> Metafields(SupportTicket ticket, SupportTicketMessage message, string? platformUserId)
     {
         var fields = new Dictionary<string, string>
         {
@@ -166,6 +184,8 @@ public static class TandemSupportPayloads
             ["author"] = message.IsAdmin ? "app_admin" : "customer"
         };
         if (!string.IsNullOrWhiteSpace(ticket.Kind)) fields["ticketKind"] = ticket.Kind;
+        // Kept alongside the platform number so an app account can still be found from a ticket.
+        if (!string.IsNullOrWhiteSpace(platformUserId)) fields["appUserId"] = ticket.UserId.ToString();
         return fields;
     }
 
