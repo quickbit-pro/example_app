@@ -12,6 +12,9 @@ StandardError=journal
 SyslogIdentifier=upload-rebuild
 
 DynamicUser=yes
+# Named explicitly: the default name would collide with the socket's client group.
+User=rebuild-sandbox
+Group=rebuild-sandbox
 UMask=0077
 PrivateNetwork=yes
 IPAddressDeny=any
