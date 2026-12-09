@@ -29,8 +29,11 @@ public static class DependencyInjection
                 "Database connection string is missing. Configure ConnectionStrings:NeoBankingDb or Database:ConnectionString.");
         }
 
-        services.AddDbContext<NeoBankingDbContext>(options =>
-            options.UseNpgsql(DatabaseConnectionString.Normalize(connectionString)));
+        services.Configure<Tandem.TandemOptions>(configuration.GetSection(Tandem.TandemOptions.SectionName));
+        services.AddSingleton<Tandem.TandemSupportQueueInterceptor>();
+        services.AddDbContext<NeoBankingDbContext>((provider, options) =>
+            options.UseNpgsql(DatabaseConnectionString.Normalize(connectionString))
+                .AddInterceptors(provider.GetRequiredService<Tandem.TandemSupportQueueInterceptor>()));
 
         services.Configure<NeoBanking.Infrastructure.Persistence.Seeders.AdminSeedOptions>(
             configuration.GetSection(NeoBanking.Infrastructure.Persistence.Seeders.AdminSeedOptions.SectionName));
