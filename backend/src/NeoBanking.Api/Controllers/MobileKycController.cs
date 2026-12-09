@@ -60,6 +60,7 @@ public sealed class MobileKycController : ApiControllerBase
     [RequestSizeLimit(51 * 1024 * 1024)]
     public async Task<ActionResult<JsonElement?>> SubmitEqualsMoneyDocument(
         [FromForm] EqualsMoneyAdditionalDocumentFormDto request,
+        [FromServices] NeoBanking.Api.Documents.IUploadRebuilder rebuilder,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -73,8 +74,8 @@ public sealed class MobileKycController : ApiControllerBase
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(validationError));
         }
 
-        // Checked once, on the bytes; both attempts below send exactly what passed.
-        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync(request.GetFiles(), cancellationToken);
+        // Checked and rebuilt once; both attempts below send exactly that copy.
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync(request.GetFiles(), rebuilder, cancellationToken);
         if (fileError is not null)
         {
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));

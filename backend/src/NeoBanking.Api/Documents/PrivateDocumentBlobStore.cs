@@ -52,6 +52,8 @@ public static class DocumentServices
     {
         services.Configure<DocumentStorageOptions>(configuration.GetSection("DocumentStorage"));
         services.AddSingleton<IPrivateDocumentBlobStore, PrivateDocumentBlobStore>();
+        services.Configure<UploadRebuildOptions>(configuration.GetSection("UploadRebuild"));
+        services.AddSingleton<IUploadRebuilder, UploadRebuilder>();
         services.AddScoped<DocumentService>();
         services.AddScoped<TransactionDocumentService>();
         services.AddDataProtection();

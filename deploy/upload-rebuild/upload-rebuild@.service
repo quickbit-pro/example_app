@@ -1,0 +1,54 @@
+# Draws one customer file to pixels. This is the only process that parses what a customer sent,
+# so it gets nothing: no network, no application files, a throwaway user, bounded memory and time.
+[Unit]
+Description=Customer file rebuild (one file)
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/local/lib/upload-rebuild/rebuild.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+SyslogIdentifier=upload-rebuild
+
+DynamicUser=yes
+UMask=0077
+PrivateNetwork=yes
+IPAddressDeny=any
+RestrictAddressFamilies=none
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateUsers=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# Application code, configuration and data: not even readable from here.
+InaccessiblePaths=-/opt -/var/www -/srv -/root -/var/lib/postgresql -/var/backups -/etc/ssl/private -/etc/qcrm
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
+
+MemoryMax=1200M
+MemorySwapMax=0
+TasksMax=32
+CPUQuota=100%
+Nice=10
+RuntimeMaxSec=60
+LimitCORE=0
+LimitFSIZE=256M

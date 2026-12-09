@@ -29,6 +29,22 @@ public sealed class DocumentStorageTests
         var otherCopy = await service.UploadAsync(company, other, File(Photo), default);
         Assert.NotEqual(document.Id, otherCopy.Value!.Id); Assert.Equal(2, blobs.Files.Count);
     }
+    [RendererFact]
+    public async Task WithRebuildingOn_StoresTheServersCopy_NotTheCustomersBytes()
+    {
+        await using var db = Database(); var company = Guid.NewGuid(); var owner = Guid.NewGuid();
+        db.Users.Add(new ApplicationUser { Id = owner, CompanyInstallationId = company }); await db.SaveChangesAsync();
+        var blobs = new FakeBlobs(); var service = new DocumentService(db, blobs, NullLogger<DocumentService>.Instance, UploadRebuilderTests.Rebuilder());
+        var picture = JpegWriter.Encode(new byte[48 * 32 * 3], 48, 32).Concat("<script>hidden</script>"u8.ToArray()).ToArray();
+        var saved = await service.UploadAsync(company, owner, File(picture, "receipt.jpeg"), default); Assert.True(saved.IsSuccess, saved.Error?.Message);
+        Assert.Equal(("image/jpeg", "receipt.jpg"), (saved.Value!.ContentType, saved.Value.FileName));
+        var document = await service.FindAsync(company, owner, saved.Value.Id, default);
+        using var stored = await service.ReadAsync(document!, default); using var copy = new MemoryStream(); await stored.CopyToAsync(copy);
+        Assert.Equal("image/jpeg", UploadGate.Detect(copy.ToArray())); Assert.DoesNotContain("hidden", System.Text.Encoding.Latin1.GetString(copy.ToArray())); Assert.Equal(copy.Length, saved.Value.ByteLength);
+        Assert.Equal(saved.Value.Id, (await service.UploadAsync(company, owner, File(picture, "receipt.jpeg"), default)).Value!.Id);
+        var webp = "RIFF\0\0\0\0WEBPVP8 "u8.ToArray();
+        Assert.Equal("document.type", (await service.UploadAsync(company, owner, File(webp, "a.webp"), default)).Error!.Code);
+    }
     [Fact]
     public async Task RejectsUnsupportedBytes_AndDoesNotRecordFailedStorageWrites()
     {

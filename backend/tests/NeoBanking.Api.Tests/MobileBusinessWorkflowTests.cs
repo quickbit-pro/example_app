@@ -36,9 +36,10 @@ public sealed class MobileBusinessWorkflowTests
         await controller.Checkout(paymentId, new(true), default);
         await controller.SaveDraft(draft, default);
         var formationDocument = new BusinessOnboardingDocumentFormDto { Purpose = "PROOF_OF_FORMATION" };
-        await controller.SubmitDocument(formationDocument, default);
+        var noRebuild = new NeoBanking.Api.Documents.UploadRebuilder(Microsoft.Extensions.Options.Options.Create(new NeoBanking.Api.Documents.UploadRebuildOptions()), Microsoft.Extensions.Logging.Abstractions.NullLogger<NeoBanking.Api.Documents.UploadRebuilder>.Instance);
+        await controller.SubmitDocument(formationDocument, noRebuild, default);
         var document = new BusinessOnboardingDocumentFormDto { Purpose = "PROOF_OF_IDENTITY" };
-        await controller.SubmitAssociatedPersonDocument("42", document, default);
+        await controller.SubmitAssociatedPersonDocument("42", document, noRebuild, default);
         controller.Request.Path = "/api/v1/mobile/business-onboarding/compliance";
         await controller.SaveCompliance(JsonSerializer.SerializeToElement(new { }), default);
         var assessment = Assert.IsType<AcceptedResult>((await controller.SubmitApplication(default)).Result);

@@ -7,7 +7,7 @@ using NeoBanking.Infrastructure.Persistence;
 
 namespace NeoBanking.Api.Documents;
 public sealed record DocumentDto(Guid Id, string FileName, string ContentType, long ByteLength, DateTimeOffset CreatedAt);
-public sealed class DocumentService(NeoBankingDbContext db, IPrivateDocumentBlobStore blobs, ILogger<DocumentService> logger)
+public sealed class DocumentService(NeoBankingDbContext db, IPrivateDocumentBlobStore blobs, ILogger<DocumentService> logger, IUploadRebuilder? rebuilder = null)
 {
     public const int MaxBytes = 10 * 1024 * 1024;
     private IQueryable<StoredDocument> Owned(Guid company, Guid owner) => db.StoredDocuments.Where(x => x.CompanyInstallationId == company && x.OwnerUserId == owner);
@@ -29,6 +29,15 @@ public sealed class DocumentService(NeoBankingDbContext db, IPrivateDocumentBlob
         }
         var bytes = buffer.ToArray(); var type = Detect(bytes);
         if (type is null) return Fail("type", "Choose a JPEG, PNG, WebP image or PDF document.", 400);
+        var uploadName = file.FileName;
+        if (rebuilder is { Enabled: true })
+        {
+            // Other people open stored documents (bill guests see receipts), so what is kept is a copy made here.
+            if (type == "image/webp") return Fail("type", "Choose a JPEG or PNG image, or a PDF document.", 400);
+            var (copies, problem) = await rebuilder.RebuildAsync([new CheckedUpload(bytes, type, UploadGate.SafeName(uploadName, type))], ct);
+            if (problem is not null) return ApplicationResult<DocumentDto>.Failure(problem);
+            (bytes, type, uploadName) = (copies[0].Bytes, copies[0].ContentType, Path.ChangeExtension(Path.GetFileName(uploadName.Replace('\\', '/')), Path.GetExtension(copies[0].FileName)));
+        }
         var sha = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         var existing = await Owned(company, owner).SingleOrDefaultAsync(x => x.Sha256 == sha, ct);
         if (existing is not null) return ApplicationResult<DocumentDto>.Success(Dto(existing));
@@ -39,7 +48,7 @@ public sealed class DocumentService(NeoBankingDbContext db, IPrivateDocumentBlob
             logger.LogWarning("Document upload failed ({ErrorType}).", e.GetType().Name);
             return Fail("storage", "The original document could not be saved. Please try again.", 503);
         }
-        var name = Path.GetFileName(file.FileName.Replace('\\', '/'));
+        var name = Path.GetFileName(uploadName.Replace('\\', '/'));
         name = new string(name.Where(c => !char.IsControl(c)).Take(160).ToArray());
         var doc = new StoredDocument { Id = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16)),
             CompanyInstallationId = company, OwnerUserId = owner, BlobKey = key, Sha256 = sha, ByteLength = bytes.Length,

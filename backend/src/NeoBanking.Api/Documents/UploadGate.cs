@@ -21,7 +21,7 @@ public sealed record CheckedUpload(byte[] Bytes, string ContentType, string File
 /// a banking partner, compliance staff). The app only offers PDF, JPEG and PNG up to 10 MB, but a
 /// caller can skip the app, so the same rule is enforced here on the bytes themselves: the declared
 /// type and the file name are never trusted, and PDFs that can run or carry something are refused.
-/// This is not a virus scan.
+/// This check alone is not a virus scan; <see cref="UploadRebuilder"/> is what makes a passed file safe to open.
 /// </summary>
 public static partial class UploadGate
 {
@@ -62,11 +62,36 @@ public static partial class UploadGate
         return (passed, null);
     }
 
+    /// <summary>Checks the files, then replaces each with a copy this server made (see <see cref="UploadRebuilder"/>).</summary>
+    public static async Task<(IReadOnlyList<CheckedUpload> Files, ApplicationError? Error)> CheckAsync(
+        IEnumerable<IFormFile?> files, IUploadRebuilder rebuilder, CancellationToken cancellationToken)
+    {
+        var (passed, error) = await CheckAsync(files, cancellationToken);
+        return error is not null ? ([], error) : await rebuilder.RebuildAsync(passed, cancellationToken);
+    }
+
+    /// <summary>
+    /// Checks an image sent as base64 text and returns the base64 of the rebuilt copy to pass on
+    /// (the value unchanged when rebuilding is not configured).
+    /// </summary>
+    public static async Task<(string? Value, ApplicationError? Error)> CheckBase64ImageAsync(
+        string value, IUploadRebuilder rebuilder, CancellationToken cancellationToken)
+    {
+        var error = CheckBase64Image(value, out var bytes);
+        if (error is not null) return (null, error);
+        if (!rebuilder.Enabled) return (value, null);
+        var (files, rebuildError) = await rebuilder.RebuildAsync([new CheckedUpload(bytes, Detect(bytes)!, "image")], cancellationToken);
+        return rebuildError is not null ? (null, rebuildError) : (Convert.ToBase64String(files[0].Bytes), null);
+    }
+
+    public static ApplicationError? CheckBase64Image(string value) => CheckBase64Image(value, out _);
+
     /// <summary>
     /// Checks an image sent as base64 text (optionally a data: URI) instead of a file part. Null when it is a JPEG or PNG within the size limit.
     /// </summary>
-    public static ApplicationError? CheckBase64Image(string value)
+    public static ApplicationError? CheckBase64Image(string value, out byte[] image)
     {
+        image = [];
         var text = value.Trim();
         if (text.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
         {
@@ -79,7 +104,9 @@ public static partial class UploadGate
         var bytes = new byte[text.Length / 4 * 3 + 3];
         if (!Convert.TryFromBase64String(text, bytes, out var written) || written == 0)
             return Fail("type", "Choose a JPG or PNG image.", 400);
-        return Detect(bytes.AsSpan(0, written)) is "image/jpeg" or "image/png" ? null : Fail("type", "Choose a JPG or PNG image.", 400);
+        if (Detect(bytes.AsSpan(0, written)) is not ("image/jpeg" or "image/png")) return Fail("type", "Choose a JPG or PNG image.", 400);
+        image = bytes[..written];
+        return null;
     }
 
     /// <summary>The type the bytes actually are, or null when they are not a PDF, JPEG or PNG.</summary>

@@ -1,0 +1,13 @@
+# One connection = one customer file. systemd starts a fresh, sandboxed helper for each.
+[Unit]
+Description=Customer file rebuild (socket)
+
+[Socket]
+ListenStream=/run/upload-rebuild.sock
+Accept=yes
+SocketMode=0660
+SocketGroup=upload-rebuild
+MaxConnections=4
+
+[Install]
+WantedBy=sockets.target

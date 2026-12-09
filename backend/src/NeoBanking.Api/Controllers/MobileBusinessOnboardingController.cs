@@ -146,6 +146,7 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
     [HttpPost("application/documents")]
     public async Task<ActionResult<JsonElement?>> SubmitDocument(
         [FromForm] BusinessOnboardingDocumentFormDto request,
+        [FromServices] NeoBanking.Api.Documents.IUploadRebuilder rebuilder,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -153,7 +154,7 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             return MissingIdentity<JsonElement?>();
         }
 
-        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], cancellationToken);
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], rebuilder, cancellationToken);
         if (fileError is not null)
         {
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
@@ -196,6 +197,7 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
     public async Task<ActionResult<JsonElement?>> SubmitAssociatedPersonDocument(
         string associatedPersonId,
         [FromForm] BusinessOnboardingDocumentFormDto request,
+        [FromServices] NeoBanking.Api.Documents.IUploadRebuilder rebuilder,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -203,7 +205,7 @@ public sealed class MobileBusinessOnboardingController : ApiControllerBase, IAct
             return MissingIdentity<JsonElement?>();
         }
 
-        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], cancellationToken);
+        var (files, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.File], rebuilder, cancellationToken);
         if (fileError is not null)
         {
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));

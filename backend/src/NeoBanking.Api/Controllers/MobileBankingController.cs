@@ -83,6 +83,7 @@ public sealed class MobileBankingController : ApiControllerBase
     [HttpPost("equalsmoney-onboarding")]
     public async Task<ActionResult<JsonElement?>> SubmitEqualsMoneyOnboarding(
         [FromForm] EqualsMoneyOnboardingFormDto request,
+        [FromServices] NeoBanking.Api.Documents.IUploadRebuilder rebuilder,
         CancellationToken cancellationToken)
     {
         if (!TryGetCurrentUserId(out var userId))
@@ -96,9 +97,10 @@ public sealed class MobileBankingController : ApiControllerBase
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(validationError));
         }
 
-        var (proofFiles, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.ProofOfAddress], cancellationToken);
-        fileError ??= string.IsNullOrWhiteSpace(request.ProofOfAddressImage)
-            ? null : NeoBanking.Api.Documents.UploadGate.CheckBase64Image(request.ProofOfAddressImage);
+        var (proofFiles, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckAsync([request.ProofOfAddress], rebuilder, cancellationToken);
+        var proofImage = request.ProofOfAddressImage;
+        if (fileError is null && !string.IsNullOrWhiteSpace(proofImage))
+            (proofImage, fileError) = await NeoBanking.Api.Documents.UploadGate.CheckBase64ImageAsync(proofImage, rebuilder, cancellationToken);
         if (fileError is not null)
         {
             return ToActionResult(ApplicationResult<JsonElement?>.Failure(fileError));
@@ -124,7 +126,7 @@ public sealed class MobileBankingController : ApiControllerBase
                 StatusCodes.Status403Forbidden)));
         }
 
-        using var form = BuildEqualsMoneyOnboardingForm(request, proofFiles);
+        using var form = BuildEqualsMoneyOnboardingForm(request, proofFiles, proofImage);
 
         return ToActionResult(await SendUserRequestAsync(
             userId,
@@ -1111,7 +1113,7 @@ public sealed class MobileBankingController : ApiControllerBase
     }
 
     private static MultipartFormDataContent BuildEqualsMoneyOnboardingForm(
-        EqualsMoneyOnboardingFormDto request, IReadOnlyList<NeoBanking.Api.Documents.CheckedUpload> proofFiles)
+        EqualsMoneyOnboardingFormDto request, IReadOnlyList<NeoBanking.Api.Documents.CheckedUpload> proofFiles, string? proofImage)
     {
         var form = new MultipartFormDataContent();
 
@@ -1126,7 +1128,7 @@ public sealed class MobileBankingController : ApiControllerBase
         AddValue(form, "CardAnnualSpend", request.CardAnnualSpend);
         AddValue(form, "NumberOfCardsRequired", request.NumberOfCardsRequired);
         AddValue(form, "AtmWithdrawalsRequired", request.AtmWithdrawalsRequired);
-        AddValue(form, "ProofOfAddressImage", request.ProofOfAddressImage);
+        AddValue(form, "ProofOfAddressImage", proofImage);
         foreach (var file in proofFiles)
         {
             form.Add(file.ToContent(), "ProofOfAddress", file.FileName);
