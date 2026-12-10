@@ -58,6 +58,19 @@ public sealed class MobileKycResubmissionTests
         Assert.Empty(proxy.Paths);
     }
 
+    [Fact]
+    public void MobileKycController_HasNoCustomerReachableVerifyRoute()
+    {
+        // The platform's kyc/verify accepts KYC status and level; customers must never be able to reach it.
+        var templates = typeof(MobileKycController)
+            .GetMethods()
+            .SelectMany(m => m.GetCustomAttributes(typeof(Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute), true)
+                .Cast<Microsoft.AspNetCore.Mvc.Routing.HttpMethodAttribute>())
+            .Select(a => a.Template);
+        Assert.DoesNotContain(templates, t => string.Equals(t, "verify", StringComparison.OrdinalIgnoreCase));
+        Assert.Null(typeof(MobileKycController).GetMethod("Verify"));
+    }
+
     private static MobileKycController CreateController(RecordingProxy proxy) => new(null!, proxy)
     { ControllerContext = MobileIdentityTestSupport.ControllerContext(Guid.NewGuid()) };
 

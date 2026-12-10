@@ -288,6 +288,96 @@ public sealed class AdminCustomerSyncTests
         Assert.Equal(3, hoppa.BudgetRequests.Count);
     }
 
+    private const string PlatformRefusesUser =
+        """{"message":"User not found in the authenticated company","code":"NOT_FOUND","status":404}""";
+
+    private static FakeHoppa RefusingHoppa() => new()
+    {
+        MissingBudgets = true, MissingBudgetsDetail = PlatformRefusesUser,
+        MissingAccounts = true, MissingAccountsDetail = PlatformRefusesUser
+    };
+
+    [Fact]
+    public async Task PlatformRefusedCustomer_IsNotAskedForAccountsOrBudgetsAgainUntilReprobe()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var other = await AddUser(db, company, "202");
+        var clock = new TestClock();
+        var hoppa = RefusingHoppa();
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: false);
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+        // Same outcome as the real 404: no error recorded.
+        Assert.Null((await db.AdminCustomerSnapshots.SingleAsync(s => s.UserId == user)).LastSyncError);
+
+        await service.SyncCustomerAsync(company, other, default);
+        Assert.Equal(2, hoppa.AccountRequests.Count); // other customers unaffected
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+
+        clock.Advance(360);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Equal(3, hoppa.AccountRequests.Count); // re-probed after the interval
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task PlatformRefusedCustomer_IsProbedByChangeSignalAndExplicitRefresh()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = RefusingHoppa();
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+
+        clock.Advance(11);
+        await RequestSync(db, user, clock.GetUtcNow());
+        await service.SyncCompanyAsync(company, default);
+        Assert.Equal(2, hoppa.AccountRequests.Count);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: true);
+        Assert.Equal(3, hoppa.AccountRequests.Count);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+
+        // Still refused: the entry is re-armed, so a plain sync skips again.
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Equal(3, hoppa.AccountRequests.Count);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task PlatformRefusedCustomer_EntryClearsWhenPlatformAcceptsAgain()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = RefusingHoppa();
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+
+        hoppa.MissingAccounts = false;
+        hoppa.MissingBudgets = false; // customer reinstated
+        clock.Advance(1);
+        await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: true);
+        Assert.Equal(2, hoppa.AccountRequests.Count);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+
+        clock.Advance(11);
+        await service.SyncCustomerAsync(company, user, default); // no bypass: entry is gone, so both are asked
+        Assert.Equal(3, hoppa.AccountRequests.Count);
+        Assert.Equal(3, hoppa.BudgetRequests.Count);
+    }
+
     private const string BudgetsPayload =
         """[{"budgetId":"b-1","name":"Main","status":"active","balances":[{"currency":"GBP","availableBalance":42}]}]""";
 
@@ -659,6 +749,9 @@ public sealed class AdminCustomerSyncTests
         public bool MissingBudgets;
         public string? MissingBudgetsDetail;
         public string? BudgetsBody;
+        public bool MissingAccounts;
+        public string? MissingAccountsDetail;
+        public readonly System.Collections.Concurrent.ConcurrentQueue<string> AccountRequests = new();
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> BudgetRequests = new();
         public TaskCompletionSource? Started;
         public TaskCompletionSource? Release;
@@ -674,6 +767,9 @@ public sealed class AdminCustomerSyncTests
             }
             if (request.Path == "/api/v2/users") Interlocked.Increment(ref DiscoveryCalls);
             if (request.Path.EndsWith("/budgets")) BudgetRequests.Enqueue(request.Path);
+            if (request.Path == "/api/v2/banking/accounts") AccountRequests.Enqueue(request.Path);
+            if (MissingAccounts && request.Path == "/api/v2/banking/accounts")
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No accounts", 404, MissingAccountsDetail));
             if (MissingBudgets && request.Path.EndsWith("/budgets"))
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404, MissingBudgetsDetail));
             if (FailureStatus is { } status)

@@ -421,10 +421,8 @@ const fullFlowBackendExpectations = [
     file: 'backend/src/NeoBanking.Api/Controllers/MobileKycController.cs',
     snippets: [
       '[HttpGet("detailed-status")]',
-      '[HttpPost("verify")]',
       '[HttpPost("url")]',
       '/kyc/detailed-status',
-      '/kyc/verify',
       '/sumsub/kyc-url',
     ],
   },
@@ -544,7 +542,6 @@ const fullFlowFlutterExpectations = [
     file: 'mobile_flutter/lib/features/platform/data/mobile_platform_api.dart',
     snippets: [
       '/api/v1/mobile/kyc/status',
-      '/api/v1/mobile/kyc/verify',
       '/api/v1/mobile/kyc/url',
       'ProofOfAddress',
       'RequestedFeatures',
@@ -939,7 +936,6 @@ const flutterExpectations = [
     snippets: [
       '/api/v1/mobile/auth/signup',
       '/api/v1/mobile/kyc/status',
-      '/api/v1/mobile/kyc/verify',
       '/api/v1/mobile/kyc/url',
       'equalsmoney',
       '/api/v1/mobile/banking/providers',

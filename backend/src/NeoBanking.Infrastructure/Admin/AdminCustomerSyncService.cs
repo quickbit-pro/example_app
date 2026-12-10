@@ -32,12 +32,15 @@ public sealed class AdminCustomerSyncService(
     // Companies whose platform tenant answered "EqualsMoney is not enabled" -> no budgets calls until this instant.
     private static readonly ConcurrentDictionary<Guid, DateTimeOffset> BudgetsSuppressedUntil = new();
 
-    // Customers the platform said have no Equals Money account link -> no budgets calls until this instant.
+    // Customers the platform answered per-user 404s for -> no budgets calls (link missing) or no banking accounts
+    // and budgets calls (platform refuses the user, e.g. suspended) until this instant.
     // Keyed by (company installation, provider user id); bounded so a huge tenant cannot grow it without limit.
-    private static readonly ConcurrentDictionary<(Guid Installation, string ProviderUserId), DateTimeOffset> CustomerBudgetsSuppressedUntil = new();
-    private const int MaxCustomerBudgetsSuppressions = 50_000;
+    private static readonly ConcurrentDictionary<(Guid Installation, string ProviderUserId), CustomerBankingSuppression> CustomerBankingSuppressedUntil = new();
+    private const int MaxCustomerBankingSuppressions = 50_000;
+    private readonly record struct CustomerBankingSuppression(DateTimeOffset Until, bool PlatformRefusesUser);
 
     private const string EqualsAccountLinkMissingMessage = "EqualsMoney account link not found for user";
+    private const string PlatformUserRefusedMessage = "User not found in the authenticated company";
     private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
     private const string EqualsNoCredentialsMessage = "EqualsMoney credentials not configured";
 
@@ -221,15 +224,17 @@ public sealed class AdminCustomerSyncService(
         var verificationTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/kyc/detailed-status",
             cancellationToken);
-        var accountsTask = FetchAsync(
-            "/api/v2/banking/accounts",
-            cancellationToken,
-            ("userId", providerUserId), ("limit", "100"));
+        // Read once, before either banking call starts: both calls must act on the same entry, not on what the
+        // other one has just stored.
+        var bankingSuppression = ActiveCustomerBankingSuppression(
+            companyInstallationId, providerUserId, bypassBudgetsSuppression || changeSignalled);
+        var accountsTask = FetchAccountsAsync(
+            companyInstallationId, providerUserId, bankingSuppression, cancellationToken);
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
         var budgetsTask = FetchBudgetsAsync(
-            companyInstallationId, providerUserId, bypassBudgetsSuppression, bypassBudgetsSuppression || changeSignalled, cancellationToken);
+            companyInstallationId, providerUserId, bypassBudgetsSuppression, bankingSuppression, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
@@ -606,20 +611,19 @@ public sealed class AdminCustomerSyncService(
     /// customer until the re-probe interval passes. A skipped call yields the same 404 result the platform would,
     /// so projection and error joining are unchanged. An explicit single-customer admin refresh passes
     /// <paramref name="bypassSuppression"/> to probe anyway; a change-signalled sync bypasses only the
-    /// customer-level entry (<paramref name="bypassCustomerSuppression"/>). The outcome re-arms or clears
+    /// customer-level entry (then <paramref name="customerSuppression"/> is null). The outcome re-arms or clears
     /// suppression as usual.
     /// </summary>
     private async Task<RemoteResult> FetchBudgetsAsync(
-        Guid companyInstallationId, string providerUserId, bool bypassSuppression, bool bypassCustomerSuppression,
-        CancellationToken cancellationToken)
+        Guid companyInstallationId, string providerUserId, bool bypassSuppression,
+        CustomerBankingSuppression? customerSuppression, CancellationToken cancellationToken)
     {
         var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
         if (!bypassSuppression &&
             BudgetsSuppressedUntil.TryGetValue(companyInstallationId, out var until) && clock.GetUtcNow() < until)
             return skipped;
         var customerKey = (companyInstallationId, providerUserId);
-        if (!bypassCustomerSuppression &&
-            CustomerBudgetsSuppressedUntil.TryGetValue(customerKey, out var customerUntil) && clock.GetUtcNow() < customerUntil)
+        if (customerSuppression is not null)
             return skipped;
 
         var result = await FetchAsync(
@@ -636,35 +640,76 @@ public sealed class AdminCustomerSyncService(
         {
             BudgetsSuppressedUntil.TryRemove(companyInstallationId, out _);
         }
-        RememberCustomerBudgetsOutcome(customerKey, result);
+        RememberCustomerBankingOutcome(customerKey, result);
         return result;
     }
 
+    /// <summary>
+    /// Banking accounts of one customer. When the platform refuses the user ("User not found in the authenticated
+    /// company", e.g. a suspended customer) the call is skipped until the re-probe interval passes; a skipped call
+    /// yields the same 404 result so projection and error joining are unchanged. A change-signalled sync or an
+    /// explicit admin refresh passes no <paramref name="customerSuppression"/>, so it probes anyway.
+    /// </summary>
+    private async Task<RemoteResult> FetchAccountsAsync(
+        Guid companyInstallationId, string providerUserId, CustomerBankingSuppression? customerSuppression,
+        CancellationToken cancellationToken)
+    {
+        var customerKey = (companyInstallationId, providerUserId);
+        if (customerSuppression is { PlatformRefusesUser: true })
+            return new RemoteResult(null, "Customer data could not be refreshed.", 404);
+
+        var result = await FetchAsync(
+            "/api/v2/banking/accounts",
+            cancellationToken,
+            ("userId", providerUserId), ("limit", "100"));
+        // A working accounts call must not clear the budgets-only "link missing" entry, only a refusal entry.
+        if (IsPlatformUserRefused(result))
+            RememberCustomerBankingOutcome(customerKey, result);
+        else if (CustomerBankingSuppressedUntil.TryGetValue(customerKey, out var existing) && existing.PlatformRefusesUser)
+            CustomerBankingSuppressedUntil.TryRemove(customerKey, out _);
+        return result;
+    }
+
+    // The customer's entry if it is still in force and this sync does not bypass it.
+    private CustomerBankingSuppression? ActiveCustomerBankingSuppression(
+        Guid companyInstallationId, string providerUserId, bool bypass) =>
+        !bypass &&
+        CustomerBankingSuppressedUntil.TryGetValue((companyInstallationId, providerUserId), out var entry) &&
+        clock.GetUtcNow() < entry.Until
+            ? entry : null;
+
     // detailed-status cannot reliably say "no Equals account" (the platform also resolves budgets from legacy
     // account link rows it does not expose there), so the platform's own per-user 404 is what we learn from.
-    // Any other outcome clears the entry; the entry expires after the same re-probe interval as the company one.
-    private void RememberCustomerBudgetsOutcome((Guid, string) key, RemoteResult result)
+    // A refusal ("User not found in the authenticated company") also stops the accounts call. Any other outcome
+    // clears the entry; the entry expires after the same re-probe interval as the company one.
+    private void RememberCustomerBankingOutcome((Guid, string) key, RemoteResult result)
     {
-        if (!IsCustomerLevelEqualsLinkMissing(result))
+        var refused = IsPlatformUserRefused(result);
+        if (!refused && !IsCustomerLevelEqualsLinkMissing(result))
         {
-            CustomerBudgetsSuppressedUntil.TryRemove(key, out _);
+            CustomerBankingSuppressedUntil.TryRemove(key, out _);
             return;
         }
 
         var now = clock.GetUtcNow();
-        if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions)
+        if (CustomerBankingSuppressedUntil.Count >= MaxCustomerBankingSuppressions)
         {
-            foreach (var entry in CustomerBudgetsSuppressedUntil.Where(entry => entry.Value <= now).ToList())
-                CustomerBudgetsSuppressedUntil.TryRemove(entry.Key, out _);
-            if (CustomerBudgetsSuppressedUntil.Count >= MaxCustomerBudgetsSuppressions && !CustomerBudgetsSuppressedUntil.ContainsKey(key))
+            foreach (var entry in CustomerBankingSuppressedUntil.Where(entry => entry.Value.Until <= now).ToList())
+                CustomerBankingSuppressedUntil.TryRemove(entry.Key, out _);
+            if (CustomerBankingSuppressedUntil.Count >= MaxCustomerBankingSuppressions && !CustomerBankingSuppressedUntil.ContainsKey(key))
                 return; // full: keep probing this customer rather than grow without bound
         }
-        CustomerBudgetsSuppressedUntil[key] = now + settings.BudgetsReprobeInterval;
+        CustomerBankingSuppressedUntil[key] = new CustomerBankingSuppression(now + settings.BudgetsReprobeInterval, refused);
     }
 
     private static bool IsCustomerLevelEqualsLinkMissing(RemoteResult result) =>
         result.StatusCode == 404 && result.Detail is { } detail &&
         detail.Contains(EqualsAccountLinkMissingMessage, StringComparison.OrdinalIgnoreCase);
+
+    // The platform refuses banking calls for users it does not accept (e.g. suspended customers) with a 404.
+    private static bool IsPlatformUserRefused(RemoteResult result) =>
+        result.StatusCode == 404 && result.Detail is { } detail &&
+        detail.Contains(PlatformUserRefusedMessage, StringComparison.OrdinalIgnoreCase);
 
     // The platform uses code NOT_FOUND for every 404 here; only the message tells company-level from user-level.
     private static bool IsCompanyLevelEqualsUnavailable(RemoteResult result) =>

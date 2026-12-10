@@ -288,30 +288,6 @@ public sealed class MobileKycController : ApiControllerBase
         return false;
     }
 
-    [HttpPost("verify")]
-    public async Task<ActionResult<JsonElement?>> Verify(
-        [FromBody] JsonElement request,
-        CancellationToken cancellationToken)
-    {
-        if (!TryGetCurrentUserId(out var userId))
-        {
-            return MissingIdentity<JsonElement?>();
-        }
-
-        var result = await _proxyHoppa.ExecuteAsync(
-            new ProxyHoppaRequestCommand<JsonElement>
-            {
-                Method = HttpMethod.Post,
-                UpstreamPath = $"/api/v2/users/{Segment(userId)}/kyc/verify",
-                Request = request,
-                FailureCode = "mobile.kyc.verify.failed",
-                FailureMessage = "We could not verify KYC."
-            },
-            cancellationToken);
-
-        return ToActionResult(result);
-    }
-
     private static ApplicationError? ValidateSumSubRequiredFields(SumSubAccessTokenRequestDto? request)
     {
         if (request is null ||

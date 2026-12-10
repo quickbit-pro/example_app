@@ -679,14 +679,6 @@ class MobilePlatformApi {
     );
   }
 
-  Future<ActionResult> verifyKyc(Map<String, Object?> payload) {
-    return _postAction(
-      '/api/v1/mobile/kyc/verify',
-      payload,
-      'KYC submitted',
-    );
-  }
-
   Future<ActionResult> createKycUrl(Map<String, Object?> payload) {
     return _postAction(
       '/api/v1/mobile/kyc/url',
