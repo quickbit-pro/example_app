@@ -11,6 +11,7 @@ import 'package:phone_form_field/phone_form_field.dart';
 
 import '../../../brands/example/example.dart';
 import '../../../core/branding/app_design.dart';
+import '../../../core/web/recaptcha_service.dart';
 import '../../../core/widgets/app_states.dart';
 import '../../../core/models/platform_models.dart' show ActionResult;
 import '../../platform/data/mobile_platform_api.dart';
@@ -1469,7 +1470,8 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
       return;
     }
     if (_signupOperation != null) {
-      _verifyAndRunSignup(_emailController.text.trim());
+      _verifyAndRunSignup(
+          _emailController.text.trim(), config.recaptchaSiteKey);
       return;
     }
     setState(() => _passwordSubmitted = true);
@@ -1537,19 +1539,28 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
           referralTermsHash: referral.isEmpty ? null : quote?.termsHash,
           referralPolicyHash: referral.isEmpty ? null : quote?.policyHash,
         );
-    _verifyAndRunSignup(email);
+    _verifyAndRunSignup(email, config?.recaptchaSiteKey);
   }
 
-  Future<void> _verifyAndRunSignup(String email) async {
+  Future<void> _verifyAndRunSignup(String email, String? siteKey) async {
     setState(() => _emailChallengeLoading = true);
     final api = ref.read(mobilePlatformApiProvider);
+    final recaptcha = ref.read(recaptchaServiceProvider);
+    // Tokens are single-use and short-lived: every request gets its own.
+    // Without a site key nothing is loaded and the request is unchanged.
+    Future<void> requestCode() async => api.requestSignupEmailCode(
+          email,
+          recaptchaToken: siteKey == null
+              ? null
+              : await recaptcha.token(siteKey, action: 'signup'),
+        );
     try {
-      await api.requestSignupEmailCode(email);
+      await requestCode();
       if (!mounted) return;
       await showEmailVerificationSheet(
         context,
         email: email,
-        onResendCode: () => api.requestSignupEmailCode(email),
+        onResendCode: requestCode,
         onVerifyCode: (code) async {
           final operation = _signupOperation;
           if (operation == null) {

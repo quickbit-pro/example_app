@@ -53,6 +53,14 @@ public static class AppOriginCheck
     /// <summary>What the Flutter mobile and desktop builds send; they have no page, so no Origin.</summary>
     private const string NativeUserAgentPrefix = "Dart/";
 
+    /// <summary>
+    /// True when the request is a native Flutter build (no page, so no Origin or Referer,
+    /// and a Dart user agent) and native apps are allowed. Same rule as <see cref="Allows"/>.
+    /// </summary>
+    public static bool IsNativeApp(string? origin, string? referer, string? userAgent, bool allowNativeApps) =>
+        allowNativeApps && Normalize(origin) is null && Normalize(referer) is null &&
+        userAgent?.StartsWith(NativeUserAgentPrefix, StringComparison.Ordinal) == true;
+
     public static bool Allows(
         string? origin,
         string? referer,

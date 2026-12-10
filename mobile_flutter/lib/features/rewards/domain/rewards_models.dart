@@ -33,12 +33,14 @@ class MobileTenantConfig {
     this.blockedRegistrationCountries = const [],
     this.registrationReferralRequired,
     this.registrationReferralCodesEnabled,
+    this.recaptchaSiteKey,
   });
 
   factory MobileTenantConfig.fromJson(Map<String, dynamic> json) {
     final company = _map(json['company']);
     final features = _map(json['features']);
     final registration = _map(json['registration']);
+    final security = _map(json['security']);
     return MobileTenantConfig(
       companyName: _text(company['name']) ?? 'Your company',
       brandName: _text(company['brandName']) ??
@@ -93,6 +95,7 @@ class MobileTenantConfig {
           registration['referralCodesEnabled'] is bool
               ? registration['referralCodesEnabled'] as bool
               : null,
+      recaptchaSiteKey: _text(security['recaptchaSiteKey']),
       blockedRegistrationCountries: registration['blockedCountries'] is List
           ? (registration['blockedCountries'] as List)
               .map((value) => value.toString().trim().toUpperCase())
@@ -140,6 +143,9 @@ class MobileTenantConfig {
   final List<String> blockedRegistrationCountries;
   final bool? registrationReferralRequired;
   final bool? registrationReferralCodesEnabled;
+
+  /// Google reCAPTCHA v3 site key; null when the server has none configured.
+  final String? recaptchaSiteKey;
 
   /// Signup access codes are independent of the in-app referral rewards gate.
   bool get signupReferralCodesEnabled =>

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using NeoBanking.Api.Auth;
 using NeoBanking.Api.Company;
 
 namespace NeoBanking.Api.Controllers;
@@ -8,7 +9,7 @@ namespace NeoBanking.Api.Controllers;
 [AllowAnonymous]
 [Route("api/v1/mobile/config")]
 public sealed class MobileConfigurationController(IOptions<CompanyOptions> options, CompanyRegistrationPolicy registrationPolicy,
-    DashboardLegalSettings? legalSettings = null) : ApiControllerBase
+    DashboardLegalSettings? legalSettings = null, IRecaptchaVerifier? recaptcha = null) : ApiControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<object>> Get(CancellationToken ct = default)
@@ -51,6 +52,8 @@ public sealed class MobileConfigurationController(IOptions<CompanyOptions> optio
                 referralCodesEnabled = registration.ReferralsEnabled,
                 registration.BlockedCountries
             },
+            // Public site key for the browser's reCAPTCHA; null unless verification is configured.
+            security = new { recaptchaSiteKey = recaptcha?.SiteKey },
             features = new
             {
                 referralsEnabled = company.Features.ReferralsEnabled,

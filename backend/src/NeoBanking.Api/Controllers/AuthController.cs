@@ -34,7 +34,8 @@ public sealed partial class AuthController(
     LoginAttemptTracker loginAttempts,
     ILogger<AuthController> logger,
     DashboardLegalSettings? legalSettings = null,
-    CompanyRegistrationPolicy? registrationPolicy = null) : ApiControllerBase
+    CompanyRegistrationPolicy? registrationPolicy = null,
+    IRecaptchaVerifier? recaptcha = null) : ApiControllerBase
 {
     // Two days: the PWA re-verifies biometrics on launch and refreshes the pair anyway.
     private const int AccessTokenSeconds = 48 * 3600;

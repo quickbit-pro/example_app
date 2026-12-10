@@ -16,6 +16,7 @@ import 'package:mobile_flutter/core/api/dio_provider.dart';
 import 'package:mobile_flutter/core/l10n/app_localization_delegates.dart';
 import 'package:mobile_flutter/core/l10n/app_localizations.dart';
 import 'package:mobile_flutter/core/models/platform_models.dart';
+import 'package:mobile_flutter/core/web/recaptcha_service.dart';
 import 'package:mobile_flutter/core/theme/app_theme.dart';
 import 'package:mobile_flutter/features/auth/presentation/example_auth_field.dart';
 import 'package:mobile_flutter/features/platform/application/platform_providers.dart';
@@ -60,10 +61,13 @@ class _FakeApi extends MobilePlatformApi {
   final submittedPhones = <String?>[];
   final submittedCodes = <String?>[];
   final requestedCodeEmails = <String>[];
+  final requestedCodeTokens = <String?>[];
 
   @override
-  Future<void> requestSignupEmailCode(String email) async {
+  Future<void> requestSignupEmailCode(String email,
+      {String? recaptchaToken}) async {
     requestedCodeEmails.add(email);
+    requestedCodeTokens.add(recaptchaToken);
   }
 
   @override
@@ -100,6 +104,17 @@ class _FakeApi extends MobilePlatformApi {
   }
 }
 
+/// Hands out numbered tokens and records the site keys it was asked for.
+class _FakeRecaptcha extends RecaptchaService {
+  final siteKeys = <String>[];
+
+  @override
+  Future<String?> token(String siteKey, {String action = 'signup'}) async {
+    siteKeys.add(siteKey);
+    return 'token-${siteKeys.length}-$action';
+  }
+}
+
 AppBranding _branding({required bool example}) => AppBranding(
       appName: example ? 'EXAMPLE' : 'Hoppa',
       brandId: example ? 'example' : 'hoppa',
@@ -126,6 +141,8 @@ Future<void> _pump(
   WidgetTester tester, {
   required _FakeApi api,
   required bool example,
+  MobileTenantConfig tenant = _tenant,
+  RecaptchaService? recaptcha,
 }) async {
   final themes = _themes[example]!;
   await tester.pumpWidget(
@@ -137,7 +154,9 @@ Future<void> _pump(
           branding: _branding(example: example),
         )),
         mobilePlatformApiProvider.overrideWithValue(api),
-        mobileTenantConfigProvider.overrideWith((ref) async => _tenant),
+        mobileTenantConfigProvider.overrideWith((ref) async => tenant),
+        if (recaptcha != null)
+          recaptchaServiceProvider.overrideWithValue(recaptcha),
       ],
       child: MaterialApp(
         // The app's own delegate list, so the field's copy is looked up the
@@ -284,6 +303,31 @@ Future<void> _typeGermanMobile(WidgetTester tester) async {
       reason: 'the full number "$shown" has no group separator');
 }
 
+/// From the contact step to a tap on "Create account".
+Future<void> _createAccount(WidgetTester tester) async {
+      // The stepper keeps every step's controls in the tree; only the current
+      // step's can be hit.
+      Future<void> next() async {
+        await tester.tap(find.text('Continue').hitTestable());
+        await _settle(tester);
+      }
+
+      await next();
+      await tester.enterText(
+          find.widgetWithText(TextFormField, 'Password'), 'Correct-Horse-42');
+      await next();
+      for (final box in tester.widgetList<Checkbox>(find.byType(Checkbox))) {
+        box.onChanged!(true);
+      }
+      await _settle(tester, 2);
+      // The review step runs below the fold; the last button is its own.
+      final create = find.widgetWithText(FilledButton, 'Create account');
+      await tester.ensureVisible(create.last);
+      await _settle(tester, 2);
+      await tester.tap(create.hitTestable());
+      await _settle(tester);
+}
+
 void main() {
   for (final example in [false, true]) {
     final layout = example ? 'Example' : 'white-label';
@@ -352,27 +396,7 @@ void main() {
       await _selectGermany(tester);
       await _typeGermanMobile(tester);
 
-      // The stepper keeps every step's controls in the tree; only the current
-      // step's can be hit.
-      Future<void> next() async {
-        await tester.tap(find.text('Continue').hitTestable());
-        await _settle(tester);
-      }
-
-      await next();
-      await tester.enterText(
-          find.widgetWithText(TextFormField, 'Password'), 'Correct-Horse-42');
-      await next();
-      for (final box in tester.widgetList<Checkbox>(find.byType(Checkbox))) {
-        box.onChanged!(true);
-      }
-      await _settle(tester, 2);
-      // The review step runs below the fold; the last button is its own.
-      final create = find.widgetWithText(FilledButton, 'Create account');
-      await tester.ensureVisible(create.last);
-      await _settle(tester, 2);
-      await tester.tap(create.hitTestable());
-      await _settle(tester);
+      await _createAccount(tester);
 
       expect(api.requestedCodeEmails, hasLength(1));
       expect(api.submittedPhones, isEmpty);
@@ -391,6 +415,44 @@ void main() {
       expect(find.text('Resend confirmation email'), findsNothing);
     });
   }
+
+  group('reCAPTCHA token on the email-code request', () {
+    testWidgets('a site key sends a fresh token with the request',
+        (tester) async {
+      final api = _FakeApi();
+      final recaptcha = _FakeRecaptcha();
+      await _pump(tester,
+          api: api,
+          example: false,
+          recaptcha: recaptcha,
+          tenant: MobileTenantConfig.fromJson({
+            'company': {'name': 'Hoppa'},
+            'features': {'equalsMoneyEnabled': false},
+            'security': {'recaptchaSiteKey': 'site-key-1'},
+          }));
+      await _enterContactDetails(tester, example: false);
+      await _selectGermany(tester);
+      await _typeGermanMobile(tester);
+      await _createAccount(tester);
+
+      expect(recaptcha.siteKeys, ['site-key-1']);
+      expect(api.requestedCodeTokens, ['token-1-signup']);
+    });
+
+    testWidgets('without a site key the service is never asked',
+        (tester) async {
+      final api = _FakeApi();
+      final recaptcha = _FakeRecaptcha();
+      await _pump(tester, api: api, example: false, recaptcha: recaptcha);
+      await _enterContactDetails(tester, example: false);
+      await _selectGermany(tester);
+      await _typeGermanMobile(tester);
+      await _createAccount(tester);
+
+      expect(recaptcha.siteKeys, isEmpty);
+      expect(api.requestedCodeTokens, [null]);
+    });
+  });
 
   group('the field speaks the app language', () {
     Future<String> invalidMessageIn(WidgetTester tester, Locale locale) async {

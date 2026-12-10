@@ -32,6 +32,16 @@ public sealed partial class AuthController
         if (BlockedEmailDomains.IsBlocked(email, emailOptions.Value))
             return BadRequest(new { code = "auth.signup.email_domain_blocked", message = "Registration is not allowed with this email provider. Use a different email address." });
 
+        // Browsers must prove they are not a script before anything is stored or sent.
+        // reCAPTCHA v3 is browser-only, so native app builds are exempt. Off when the
+        // verifier is absent or not configured.
+        if (recaptcha is { IsConfigured: true } && !IsNativeAppRequest())
+        {
+            var verdict = await recaptcha.VerifyAsync(request.RecaptchaToken, GetClientIpAddress(), cancellationToken);
+            if (verdict.Outcome == RecaptchaOutcome.Refused)
+                return StatusCode(403, new { code = "auth.signup.verification_failed", message = "We could not verify this request. Please try again." });
+        }
+
         var registration = await (registrationPolicy ?? new CompanyRegistrationPolicy(proxyHoppa, companyOptions)).GetAsync(cancellationToken);
         if (!registration.Available || !registration.AllowsSelfRegistration)
             return StatusCode(registration.Available ? 403 : 503, new { code = "auth.signup.registration_unavailable", message = "Registration is not currently available." });
@@ -78,6 +88,11 @@ public sealed partial class AuthController
         }
         return SignupCodeAccepted();
     }
+
+    /// <summary>Same native-app rule as [RequireAppOrigin]: no Origin/Referer, Dart user agent, AppOrigin:AllowNativeApps.</summary>
+    private bool IsNativeAppRequest() => AppOriginCheck.IsNativeApp(
+        Request.Headers.Origin, Request.Headers.Referer, Request.Headers.UserAgent,
+        HttpContext.RequestServices?.GetService<IConfiguration>()?.GetValue("AppOrigin:AllowNativeApps", true) ?? true);
 
     private ActionResult<object> SignupCodeAccepted() => Accepted(new
     {

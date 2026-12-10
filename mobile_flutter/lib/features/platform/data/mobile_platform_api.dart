@@ -20,10 +20,15 @@ class MobilePlatformApi {
 
   final Dio _dio;
 
-  Future<void> requestSignupEmailCode(String email) async {
+  Future<void> requestSignupEmailCode(String email,
+      {String? recaptchaToken}) async {
     await _dio.post<dynamic>(
       '/api/v1/mobile/auth/signup/email-code',
-      data: {'email': email.trim()},
+      data: {
+        'email': email.trim(),
+        if (recaptchaToken != null && recaptchaToken.isNotEmpty)
+          'recaptchaToken': recaptchaToken,
+      },
       options: Options(extra: const {
         'skipAuthRefresh': true,
         'sensitiveRequest': true,

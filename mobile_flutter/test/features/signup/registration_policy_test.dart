@@ -78,6 +78,27 @@ Future<void> _pump(WidgetTester tester, MobileTenantConfig config,
 }
 
 void main() {
+  test('config parses security.recaptchaSiteKey, blank and absent as null', () {
+    MobileTenantConfig parse(Map<String, dynamic> extra) =>
+        MobileTenantConfig.fromJson({..._config(), ...extra});
+    expect(
+        parse({
+          'security': {'recaptchaSiteKey': ' site-key '}
+        }).recaptchaSiteKey,
+        'site-key');
+    expect(
+        parse({
+          'security': {'recaptchaSiteKey': '  '}
+        }).recaptchaSiteKey,
+        isNull);
+    expect(
+        parse({
+          'security': {'recaptchaSiteKey': null}
+        }).recaptchaSiteKey,
+        isNull);
+    expect(parse({}).recaptchaSiteKey, isNull);
+  });
+
   test('only definitive policy refusals release a frozen signup draft', () {
     expect(
         canRestartRegistrationSignup('auth.signup.country_blocked', 403), true);

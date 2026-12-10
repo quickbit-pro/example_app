@@ -84,6 +84,9 @@ builder.Services.AddHttpClient<NeoBanking.Api.Auth.EqualsDocumentReader>(client 
     client.DefaultRequestHeaders.UserAgent.ParseAdd("Hoppa-Mobile-Backend/1.0");
 })
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.Configure<NeoBanking.Api.Auth.RecaptchaOptions>(builder.Configuration.GetSection(NeoBanking.Api.Auth.RecaptchaOptions.SectionName));
+builder.Services.AddHttpClient<NeoBanking.Api.Auth.IRecaptchaVerifier, NeoBanking.Api.Auth.RecaptchaVerifier>()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<LoginAttemptTracker>();
 // Credential endpoints are throttled per client IP so password spraying and

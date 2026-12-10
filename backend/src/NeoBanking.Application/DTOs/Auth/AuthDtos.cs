@@ -35,6 +35,9 @@ public sealed class AuthSessionDto
 public sealed class SignupEmailCodeRequestDto
 {
     public string? Email { get; init; }
+
+    /// <summary>reCAPTCHA v3 token (action "signup") from browsers; native apps send none.</summary>
+    public string? RecaptchaToken { get; init; }
 }
 
 public sealed class SignupRequestDto

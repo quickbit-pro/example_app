@@ -41,6 +41,12 @@ void main() {
         adapter.requests.single.path, '/api/v1/mobile/auth/signup/email-code');
     expect(adapter.requests.single.data, {'email': 'member@example.test'});
     expect(adapter.requests.single.extra['sensitiveRequest'], isTrue);
+    await api.requestSignupEmailCode('member@example.test',
+        recaptchaToken: 'token-abc');
+    expect(adapter.requests.last.data,
+        {'email': 'member@example.test', 'recaptchaToken': 'token-abc'});
+    await api.requestSignupEmailCode('member@example.test', recaptchaToken: '');
+    expect(adapter.requests.last.data, {'email': 'member@example.test'});
     await api.signUp(
       email: 'member@example.test',
       password: 'ExamplePassword-39',
