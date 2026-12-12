@@ -87,6 +87,11 @@ builder.Services.AddHttpClient<NeoBanking.Api.Auth.EqualsDocumentReader>(client 
 builder.Services.Configure<NeoBanking.Api.Auth.RecaptchaOptions>(builder.Configuration.GetSection(NeoBanking.Api.Auth.RecaptchaOptions.SectionName));
 builder.Services.AddHttpClient<NeoBanking.Api.Auth.IRecaptchaVerifier, NeoBanking.Api.Auth.RecaptchaVerifier>()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+builder.Services.Configure<NeoBanking.Api.Auth.SignupEmailScreeningOptions>(builder.Configuration.GetSection(NeoBanking.Api.Auth.SignupEmailScreeningOptions.SectionName));
+builder.Services.AddScoped<NeoBanking.Api.Auth.ISignupEmailScreening>(provider => new NeoBanking.Api.Auth.SignupEmailScreening(
+    provider.GetRequiredService<NeoBanking.Application.Interfaces.IHoppaClient>(),
+    provider.GetRequiredService<Microsoft.Extensions.Options.IOptions<NeoBanking.Api.Auth.SignupEmailScreeningOptions>>(),
+    provider.GetRequiredService<ILogger<NeoBanking.Api.Auth.SignupEmailScreening>>()));
 builder.Services.AddOpenApi();
 builder.Services.AddSingleton<LoginAttemptTracker>();
 // Credential endpoints are throttled per client IP so password spraying and

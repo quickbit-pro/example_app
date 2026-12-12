@@ -10,7 +10,7 @@ namespace NeoBanking.Api.Email;
 /// Issues verification codes and queues the matching customer emails. Nothing
 /// is persisted until the caller saves the DbContext.
 /// </summary>
-public sealed class AuthEmailNotifier(
+public class AuthEmailNotifier(
     EmailOutbox outbox,
     UserVerificationCodeService verificationCodes,
     IOptions<EmailOptions> emailOptions)
@@ -24,7 +24,7 @@ public sealed class AuthEmailNotifier(
     private TimeSpan Cooldown => TimeSpan.FromSeconds(Math.Max(0, emailOptions.Value.ResendCooldownSeconds));
 
     /// <summary>Returns false when the resend cooldown suppressed a new code.</summary>
-    public async Task<bool> SendEmailVerificationAsync(ApplicationUser user, CancellationToken cancellationToken)
+    public virtual async Task<bool> SendEmailVerificationAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         var issued = await verificationCodes.IssueAsync(
             user,
@@ -55,7 +55,7 @@ public sealed class AuthEmailNotifier(
         return true;
     }
 
-    public async Task<bool> SendSignupEmailVerificationAsync(ApplicationUser user, string purpose, CancellationToken cancellationToken)
+    public virtual async Task<bool> SendSignupEmailVerificationAsync(ApplicationUser user, string purpose, CancellationToken cancellationToken)
     {
         var issued = await verificationCodes.IssueAsync(user, purpose, TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(60), cancellationToken);
         if (issued is null) return false;
@@ -69,7 +69,7 @@ public sealed class AuthEmailNotifier(
         return true;
     }
 
-    public async Task<bool> SendPasswordResetAsync(ApplicationUser user, CancellationToken cancellationToken)
+    public virtual async Task<bool> SendPasswordResetAsync(ApplicationUser user, CancellationToken cancellationToken)
     {
         var issued = await verificationCodes.IssueAsync(
             user,

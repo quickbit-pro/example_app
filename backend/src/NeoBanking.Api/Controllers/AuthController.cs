@@ -35,7 +35,8 @@ public sealed partial class AuthController(
     ILogger<AuthController> logger,
     DashboardLegalSettings? legalSettings = null,
     CompanyRegistrationPolicy? registrationPolicy = null,
-    IRecaptchaVerifier? recaptcha = null) : ApiControllerBase
+    IRecaptchaVerifier? recaptcha = null,
+    ISignupEmailScreening? signupScreening = null) : ApiControllerBase
 {
     // Two days: the PWA re-verifies biometrics on launch and refreshes the pair anyway.
     private const int AccessTokenSeconds = 48 * 3600;
@@ -297,9 +298,14 @@ public sealed partial class AuthController(
                 user => user.CompanyInstallationId == company.Id &&
                         user.EmailNormalized == normalizedEmail,
                 cancellationToken);
-        if (existingUser is not null && (existingUser.Status != "pending_signup" || existingUser.LockedAt is not null ||
-            await dbContext.UserIdentities.AnyAsync(x => x.UserId == existingUser.Id, cancellationToken) ||
-            await dbContext.ProviderMappings.AnyAsync(x => x.InternalEntityType == "user" && x.InternalEntityId == existingUser.Id, cancellationToken)))
+        // A screened placeholder (locked, no identity, no provider mapping) is not an "existing
+        // account": it must answer like a pending user without a valid code, not with a 409.
+        var hasIdentityOrMapping = existingUser is not null &&
+            (await dbContext.UserIdentities.AnyAsync(x => x.UserId == existingUser.Id, cancellationToken) ||
+             await dbContext.ProviderMappings.AnyAsync(x => x.InternalEntityType == "user" && x.InternalEntityId == existingUser.Id, cancellationToken));
+        var screenedPlaceholder = existingUser is not null && !hasIdentityOrMapping && SignupEmailScreening.IsScreenedLock(existingUser);
+        if (existingUser is not null && !screenedPlaceholder &&
+            (existingUser.Status != "pending_signup" || existingUser.LockedAt is not null || hasIdentityOrMapping))
         {
             return ToActionResult<object>(ApplicationResult<object>.Failure(new ApplicationError(
                 "auth.signup.account_exists",
@@ -314,7 +320,12 @@ public sealed partial class AuthController(
         if (emailAttempt is not null || (attempt is not null && attempt.State != "QUOTED"))
             return SignupCreationUncertain(attemptId);
 
-        if (existingUser is null || !NeoBanking.Infrastructure.Security.UserVerificationCodeService.LooksLikeCode(request.EmailVerificationCode?.Trim()))
+        // A placeholder the screening locked never completes, whatever code it may hold: it gets the
+        // answer of a pending user without a valid code. Codes are only issued after the screening
+        // at the first step, so a valid code means the address was screened (or screening was off
+        // or could not be asked); the platform's own EMAIL_NOT_ALLOWED below is the backstop.
+        if (existingUser is null || screenedPlaceholder ||
+            !NeoBanking.Infrastructure.Security.UserVerificationCodeService.LooksLikeCode(request.EmailVerificationCode?.Trim()))
             return SignupEmailCodeRequired();
         var verification = await new NeoBanking.Infrastructure.Security.UserVerificationCodeService(dbContext)
             .VerifyAndConsumeAsync(existingUser.Id, SignupEmailPurpose, request.EmailVerificationCode!.Trim(), cancellationToken);
@@ -2020,6 +2031,7 @@ public sealed partial class AuthController(
             "REGISTRATION_COUNTRY_REQUIRED" => new("auth.signup.country_required", "Select your country of residence.", 400),
             "REGISTRATION_COUNTRY_INVALID" => new("auth.signup.country_invalid", "Select a valid two-letter country code.", 400),
             "REGISTRATION_COUNTRY_BLOCKED" => new("auth.signup.country_blocked", "Registration is not available in your country of residence.", 403),
+            SignupEmailScreening.RejectedCode => new(SignupEmailScreening.RejectedCode, SignupEmailScreening.RejectedMessage, 400),
             "REGISTRATION_COMPANY_REQUIRED" or "REGISTRATION_COMPANY_NOT_FOUND" or "REGISTRATION_POLICY_INVALID" =>
                 new("auth.signup.policy_unavailable", "Registration settings are temporarily unavailable. Please try again later.", 503),
             _ => null

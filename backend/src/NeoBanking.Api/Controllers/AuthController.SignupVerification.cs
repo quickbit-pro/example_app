@@ -64,15 +64,47 @@ public sealed partial class AuthController
             return SignupCodeAccepted();
 
         var now = DateTimeOffset.UtcNow;
+        // Hourly cap per address: answered like any other accepted request, nothing to screen.
+        if (user is not null && await dbContext.UserVerificationCodes.CountAsync(x => x.UserId == user.Id && x.Purpose == SignupEmailPurpose &&
+                x.CreatedAt > now.AddHours(-1), cancellationToken) >= 3)
+            return SignupCodeAccepted();
+
+        // First point where this address would create a row or get a code: ask the platform.
+        // "Could not ask" and "disabled" come back as Allow. Nothing is stored before the answer.
+        var screening = signupScreening is null
+            ? SignupScreeningResult.Allowed
+            : await signupScreening.ScreenAsync(email, cancellationToken);
+        if (screening.Decision == SignupScreeningDecision.Reject)
+            return BadRequest(new { code = SignupEmailScreening.RejectedCode, message = SignupEmailScreening.RejectedMessage });
+
         if (user is null)
         {
             user = new ApplicationUser { CompanyInstallationId = company.Id, Email = email, EmailNormalized = normalized,
                 Status = "pending_signup", CreatedAt = now, UpdatedAt = now };
             dbContext.Users.Add(user);
         }
-        else if (await dbContext.UserVerificationCodes.CountAsync(x => x.UserId == user.Id && x.Purpose == SignupEmailPurpose &&
-                     x.CreatedAt > now.AddHours(-1), cancellationToken) >= 3)
+
+        if (screening.Decision == SignupScreeningDecision.Suspend)
+        {
+            // Same answer as a clean request: the placeholder is stored and locked (LockAccountAsync saves it
+            // together with the lock), no code is issued or mailed, and no platform user is created. Codes
+            // issued earlier to an already pending address are retired so they cannot complete the sign-up.
+            foreach (var code in await dbContext.UserVerificationCodes
+                         .Where(x => x.UserId == user.Id && x.Purpose == SignupEmailPurpose && x.ConsumedAt == null)
+                         .ToListAsync(cancellationToken))
+                code.ConsumedAt = now;
+            try
+            {
+                await LockAccountAsync(user, screening.Reason!, cancellationToken);
+                if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                logger.LogWarning("Sign-up for user {UserId} was locked by email screening.", user.Id);
+            }
+            catch (DbUpdateException)
+            {
+                dbContext.ChangeTracker.Clear();
+            }
             return SignupCodeAccepted();
+        }
 
         try
         {
