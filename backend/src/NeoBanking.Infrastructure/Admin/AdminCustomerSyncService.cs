@@ -39,6 +39,14 @@ public sealed class AdminCustomerSyncService(
     private const int MaxCustomerBankingSuppressions = 50_000;
     private readonly record struct CustomerBankingSuppression(DateTimeOffset Until, bool PlatformRefusesUser);
 
+    // Customers whose banking accounts / budgets the platform answered 404 or 403 for although they are active
+    // -> not asked for that resource again until this instant. Keyed by (company installation, provider user id,
+    // resource) so nothing is shared across companies. Same re-probe interval and bound as the budgets entries.
+    private static readonly ConcurrentDictionary<(Guid Installation, string ProviderUserId, string Resource), DateTimeOffset> ResourceUnavailableUntil = new();
+    private const int MaxResourceUnavailableEntries = 100_000;
+    private const string AccountsResource = "accounts";
+    private const string BudgetsResource = "budgets";
+
     private const string EqualsAccountLinkMissingMessage = "EqualsMoney account link not found for user";
     private const string PlatformUserRefusedMessage = "User not found in the authenticated company";
     private const string EqualsNotEnabledMessage = "EqualsMoney is not enabled for the authenticated company";
@@ -205,6 +213,9 @@ public sealed class AdminCustomerSyncService(
             (snapshot.SyncRequestedAt is { } requested && requested > lastAttempt) ||
             user.UpdatedAt > lastAttempt;
         snapshot.LastSyncAttemptAt = now;
+        // Stored state from the previous run, used to judge activity only when the platform user cannot be read now.
+        var wasActive = snapshot.OnboardingStatus == "completed" && snapshot.OnboardingStep == "account_ready" &&
+            IsVerificationApproved(snapshot.VerificationStatus);
         ApplyLocalState(snapshot, user, onboarding, localKyc, localKyb);
         snapshot.ProviderUserId = providerUserId;
 
@@ -224,35 +235,48 @@ public sealed class AdminCustomerSyncService(
         var verificationTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/kyc/detailed-status",
             cancellationToken);
-        // Read once, before either banking call starts: both calls must act on the same entry, not on what the
-        // other one has just stored.
-        var bankingSuppression = ActiveCustomerBankingSuppression(
-            companyInstallationId, providerUserId, bypassBudgetsSuppression || changeSignalled);
-        var accountsTask = FetchAccountsAsync(
-            companyInstallationId, providerUserId, bankingSuppression, cancellationToken);
         var assetsTask = FetchAsync(
             $"/api/v2/users/{Uri.EscapeDataString(providerUserId)}/assets",
             cancellationToken);
-        var budgetsTask = FetchBudgetsAsync(
-            companyInstallationId, providerUserId, bypassBudgetsSuppression, bankingSuppression, cancellationToken);
         var cardsTask = FetchAsync(
             "/api/v2/cards",
             cancellationToken,
             ("userId", providerUserId), ("limit", "100"));
         var transactionsTask = FetchTransactionPageAsync(providerUserId, 1, cancellationToken);
 
-        await Task.WhenAll(userTask, verificationTask, accountsTask, assetsTask, budgetsTask, cardsTask, transactionsTask);
-
+        // Banking accounts and budgets answer 404 for customers who are not onboarded/verified yet, so they are
+        // only requested once the user and verification responses (fetched anyway) show an active customer.
+        await Task.WhenAll(userTask, verificationTask);
         var providerUser = await userTask;
         var verification = await verificationTask;
+        ApplyVerification(snapshot, verification.Value);
+        ApplyProviderState(snapshot, providerUser.Value);
+        var active = IsCustomerActive(snapshot, providerUser, wasActive);
+
+        // Read once, before either banking call starts: both calls must act on the same entry, not on what the
+        // other one has just stored. A skipped call (customer not active) neither reads nor changes any entry.
+        var bypassCustomerBackoff = bypassBudgetsSuppression || changeSignalled;
+        var bankingSuppression = active
+            ? ActiveCustomerBankingSuppression(companyInstallationId, providerUserId, bypassCustomerBackoff)
+            : null;
+        var accountsTask = active
+            ? FetchAccountsAsync(
+                companyInstallationId, providerUserId, bankingSuppression, bypassCustomerBackoff, cancellationToken)
+            : Task.FromResult(RemoteResult.NotRequested);
+        var budgetsTask = active
+            ? FetchBudgetsAsync(
+                companyInstallationId, providerUserId, bypassBudgetsSuppression, bankingSuppression,
+                bypassCustomerBackoff, cancellationToken)
+            : Task.FromResult(RemoteResult.NotRequested);
+
+        await Task.WhenAll(accountsTask, assetsTask, budgetsTask, cardsTask, transactionsTask);
+
         var accounts = await accountsTask;
         var assets = await assetsTask;
         var budgets = await budgetsTask;
         var cards = await cardsTask;
         var transactions = await transactionsTask;
 
-        ApplyVerification(snapshot, verification.Value);
-        ApplyProviderState(snapshot, providerUser.Value);
         var providerAccountRows = NormalizeAccounts(accounts.Value);
         var budgetRows = NormalizeBudgets(budgets.Value);
         var accountRows = budgetRows.Count > 0 ? budgetRows : providerAccountRows;
@@ -382,6 +406,24 @@ public sealed class AdminCustomerSyncService(
         }, JsonOptions);
     }
 
+    private static bool IsProviderActive(string providerStatus) => providerStatus is "active" or "approved" or "completed";
+
+    private static bool IsVerificationApproved(string? status) => status is "approved" or "complete" or "completed" or "verified";
+
+    /// <summary>
+    /// A customer is active when the platform user is active/approved/completed and the verification is approved
+    /// (the same condition <see cref="ApplyProviderState"/> uses to mark onboarding completed), judged from this
+    /// run's user and verification responses. If the user could not be read (timeout, 5xx), the previous run's
+    /// stored verdict stands; a 404 for the user means the customer is not active.
+    /// </summary>
+    private static bool IsCustomerActive(AdminCustomerSnapshot snapshot, RemoteResult providerUser, bool wasActive)
+    {
+        if (providerUser.Value is { } root)
+            return IsProviderActive(NormalizeStatus(Text(root, "status", "state"), "unknown")) &&
+                   IsVerificationApproved(snapshot.VerificationStatus);
+        return providerUser.StatusCode is not 404 && wasActive;
+    }
+
     internal static void ApplyProviderState(AdminCustomerSnapshot snapshot, JsonElement? document)
     {
         if (document is null)
@@ -403,9 +445,7 @@ public sealed class AdminCustomerSyncService(
 
         snapshot.VerificationReviewedAt ??= providerCompletedAt;
 
-        var providerIsActive = providerStatus is "active" or "approved" or "completed";
-        var verificationIsApproved = snapshot.VerificationStatus is "approved" or "complete" or "completed" or "verified";
-        if (!providerIsActive || !verificationIsApproved)
+        if (!IsProviderActive(providerStatus) || !IsVerificationApproved(snapshot.VerificationStatus))
         {
             return;
         }
@@ -605,6 +645,30 @@ public sealed class AdminCustomerSyncService(
     internal static IReadOnlyList<AdminTransaction> ClassifyTransactions(JsonElement? document) =>
         Items(document).Select(AdminTransactionClassifier.Classify).OfType<AdminTransaction>().ToList();
 
+    private bool IsResourceBackedOff((Guid, string, string) key) =>
+        ResourceUnavailableUntil.TryGetValue(key, out var until) && clock.GetUtcNow() < until;
+
+    // Only the platform saying "not found / forbidden" starts the back-off; 5xx, timeouts and 429 never do.
+    // Any other outcome clears the entry.
+    private void RememberResourceOutcome((Guid, string, string) key, RemoteResult result)
+    {
+        if (result.StatusCode is not (404 or 403))
+        {
+            ResourceUnavailableUntil.TryRemove(key, out _);
+            return;
+        }
+
+        var now = clock.GetUtcNow();
+        if (ResourceUnavailableUntil.Count >= MaxResourceUnavailableEntries)
+        {
+            foreach (var entry in ResourceUnavailableUntil.Where(entry => entry.Value <= now).ToList())
+                ResourceUnavailableUntil.TryRemove(entry.Key, out _);
+            if (ResourceUnavailableUntil.Count >= MaxResourceUnavailableEntries && !ResourceUnavailableUntil.ContainsKey(key))
+                return; // full: keep probing this customer rather than grow without bound
+        }
+        ResourceUnavailableUntil[key] = now + settings.BudgetsReprobeInterval;
+    }
+
     /// <summary>
     /// Budgets only exist for tenants with Equals Money. When the platform says the whole company has no Equals
     /// (404 "not enabled" / "credentials not configured", not a per-user 404), stop asking for every other
@@ -616,7 +680,7 @@ public sealed class AdminCustomerSyncService(
     /// </summary>
     private async Task<RemoteResult> FetchBudgetsAsync(
         Guid companyInstallationId, string providerUserId, bool bypassSuppression,
-        CustomerBankingSuppression? customerSuppression, CancellationToken cancellationToken)
+        CustomerBankingSuppression? customerSuppression, bool bypassResourceBackoff, CancellationToken cancellationToken)
     {
         var skipped = new RemoteResult(null, "Customer data could not be refreshed.", 404);
         if (!bypassSuppression &&
@@ -626,9 +690,19 @@ public sealed class AdminCustomerSyncService(
         if (customerSuppression is not null)
             return skipped;
 
+        var resourceKey = (companyInstallationId, providerUserId, BudgetsResource);
+        if (!bypassResourceBackoff && IsResourceBackedOff(resourceKey))
+            return skipped;
+
         var result = await FetchAsync(
             $"/api/v2/banking/users/{Uri.EscapeDataString(providerUserId)}/budgets",
             cancellationToken);
+        // Company-level, link-missing and platform-refused 404s have their own entries above; any other 404/403
+        // of an active customer uses the generic per-resource back-off.
+        if (IsCompanyLevelEqualsUnavailable(result) || IsCustomerLevelEqualsLinkMissing(result) || IsPlatformUserRefused(result))
+            ResourceUnavailableUntil.TryRemove(resourceKey, out _);
+        else
+            RememberResourceOutcome(resourceKey, result);
         if (IsCompanyLevelEqualsUnavailable(result))
         {
             BudgetsSuppressedUntil[companyInstallationId] = clock.GetUtcNow() + settings.BudgetsReprobeInterval;
@@ -645,23 +719,30 @@ public sealed class AdminCustomerSyncService(
     }
 
     /// <summary>
-    /// Banking accounts of one customer. When the platform refuses the user ("User not found in the authenticated
+    /// Banking accounts of an active customer. When the platform refuses the user ("User not found in the authenticated
     /// company", e.g. a suspended customer) the call is skipped until the re-probe interval passes; a skipped call
     /// yields the same 404 result so projection and error joining are unchanged. A change-signalled sync or an
-    /// explicit admin refresh passes no <paramref name="customerSuppression"/>, so it probes anyway.
+    /// explicit admin refresh passes no <paramref name="customerSuppression"/>, so it probes anyway. Any other
+    /// 404/403 starts the generic per-resource back-off (lifted by <paramref name="bypassResourceBackoff"/>).
     /// </summary>
     private async Task<RemoteResult> FetchAccountsAsync(
         Guid companyInstallationId, string providerUserId, CustomerBankingSuppression? customerSuppression,
-        CancellationToken cancellationToken)
+        bool bypassResourceBackoff, CancellationToken cancellationToken)
     {
         var customerKey = (companyInstallationId, providerUserId);
-        if (customerSuppression is { PlatformRefusesUser: true })
+        var resourceKey = (companyInstallationId, providerUserId, AccountsResource);
+        if (customerSuppression is { PlatformRefusesUser: true } ||
+            (!bypassResourceBackoff && IsResourceBackedOff(resourceKey)))
             return new RemoteResult(null, "Customer data could not be refreshed.", 404);
 
         var result = await FetchAsync(
             "/api/v2/banking/accounts",
             cancellationToken,
             ("userId", providerUserId), ("limit", "100"));
+        if (IsPlatformUserRefused(result))
+            ResourceUnavailableUntil.TryRemove(resourceKey, out _);
+        else
+            RememberResourceOutcome(resourceKey, result);
         // A working accounts call must not clear the budgets-only "link missing" entry, only a refusal entry.
         if (IsPlatformUserRefused(result))
             RememberCustomerBankingOutcome(customerKey, result);
@@ -1109,12 +1190,19 @@ public sealed class AdminCustomerSyncService(
     }
 
     // Some customers have no banking/budget capability; preserve the existing account fallback.
-    private static bool CanProjectOptional(RemoteResult result) => result.Error is null || result.StatusCode is 404 or 405;
+    // A call that was not made (customer not active) never projects: stored accounts/balances stay as they are.
+    private static bool CanProjectOptional(RemoteResult result) =>
+        !result.NotRequestedFlag && (result.Error is null || result.StatusCode is 404 or 405);
 
     private static bool IsActionableOptionalFailure(int? statusCode) =>
         statusCode is null or 401 or 403 or 429 or >= 500;
 
-    private sealed record RemoteResult(JsonElement? Value, string? Error, int? StatusCode, string? Detail = null);
+    private sealed record RemoteResult(
+        JsonElement? Value, string? Error, int? StatusCode, string? Detail = null, bool NotRequestedFlag = false)
+    {
+        /// <summary>Stands in for a call that was deliberately not made; carries no error and no data.</summary>
+        public static readonly RemoteResult NotRequested = new(null, null, null, null, true);
+    }
 
     internal sealed record NormalizedAccount(
         string Reference,

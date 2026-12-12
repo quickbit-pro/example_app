@@ -534,6 +534,120 @@ public sealed class AdminCustomerSyncTests
         Assert.Equal(2, hoppa.BudgetRequests.Count); // still armed after the forced probe's company-level 404
     }
 
+
+    [Fact]
+    public async Task InactiveCustomer_IsNotAskedForAccountsOrBudgets_AndKeepsStoredValues()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa();
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default); // active: stores accounts and balances
+        var snapshot = await db.AdminCustomerSnapshots.SingleAsync();
+        var accounts = snapshot.AccountSummaryJson;
+        var balances = snapshot.BalanceSummaryJson;
+        Assert.Equal(1, snapshot.AccountCount);
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+
+        hoppa.Inactive = true;
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(16);
+            await service.SyncCustomerAsync(company, user, default, bypassBudgetsSuppression: true);
+        }
+
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+        Assert.Equal(accounts, snapshot.AccountSummaryJson);
+        Assert.Equal(balances, snapshot.BalanceSummaryJson);
+        Assert.Equal(1, snapshot.AccountCount);
+        Assert.Null(snapshot.LastSyncError);
+        Assert.Equal(clock.GetUtcNow(), snapshot.LastSyncAttemptAt); // the run itself still happened
+    }
+
+    [Fact]
+    public async Task NeverActiveCustomer_MakesNoBankingRequests_AndBecomingActiveResumesInSameRun()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { Inactive = true };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        clock.Advance(16);
+        await service.SyncCompanyAsync(company, default);
+        Assert.Empty(hoppa.AccountRequests);
+        Assert.Empty(hoppa.BudgetRequests);
+        Assert.Equal(2, hoppa.CardCalls); // the rest of the sync still runs
+
+        hoppa.Inactive = false; // verified and provisioned on the platform
+        clock.Advance(16);
+        await service.SyncCompanyAsync(company, default);
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+        Assert.Equal(1, (await db.AdminCustomerSnapshots.SingleAsync()).AccountCount);
+    }
+
+    [Theory]
+    [InlineData(404)]
+    [InlineData(403)]
+    public async Task ActiveCustomerWith404Or403_IsNotAskedAgainUntilIntervalPasses(int status)
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { AccountsStatus = status, BudgetsStatus = status };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(16);
+            await service.SyncCompanyAsync(company, default);
+        }
+        Assert.Single(hoppa.AccountRequests);
+        Assert.Single(hoppa.BudgetRequests);
+
+        clock.Advance(360);
+        await service.SyncCompanyAsync(company, default);
+        Assert.Equal(2, hoppa.AccountRequests.Count);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+    }
+
+    [Fact]
+    public async Task Unavailable404_IsKeptPerCustomer()
+    {
+        await using var db = Database();
+        var (company, first) = await Seed(db);
+        var second = await AddUser(db, company, "202");
+        var hoppa = new FakeHoppa { AccountsStatus = 404 };
+        var service = Service(db, hoppa, new TestClock());
+        await service.SyncCustomerAsync(company, first, default);
+        await service.SyncCustomerAsync(company, second, default);
+        Assert.Equal(2, hoppa.AccountRequests.Count); // second customer is not suppressed by the first
+    }
+
+    [Fact]
+    public async Task ServerErrors_DoNotStartResourceBackoff()
+    {
+        await using var db = Database();
+        var (company, user) = await Seed(db);
+        var clock = new TestClock();
+        var hoppa = new FakeHoppa { AccountsStatus = 503, BudgetsStatus = 500 };
+        var service = Service(db, hoppa, clock);
+        await service.SyncCustomerAsync(company, user, default);
+        Assert.Single(hoppa.AccountRequests);
+
+        clock.Advance(3); // past the failure retry delay
+        await service.SyncCompanyAsync(company, default);
+        Assert.Equal(2, hoppa.AccountRequests.Count);
+        Assert.Equal(2, hoppa.BudgetRequests.Count);
+    }
+
     [Fact]
     public async Task SignedWebhookInvalidatesOnlyItsCustomer_AndKeepsRetrySchedule()
     {
@@ -627,7 +741,7 @@ public sealed class AdminCustomerSyncTests
 
         await ThrottledService(db, hoppa, clock, throttle).SyncCustomerAsync(company, user, default);
 
-        Assert.Equal(7, hoppa.TotalCalls);
+        Assert.Equal(5, hoppa.TotalCalls);
         Assert.Empty(waits);
         // No Retry-After: the worker still backs off for the fallback pause.
         Assert.Equal(TimeSpan.FromSeconds(60), throttle.RemainingPause);
@@ -751,6 +865,10 @@ public sealed class AdminCustomerSyncTests
         public string? BudgetsBody;
         public bool MissingAccounts;
         public string? MissingAccountsDetail;
+        /// <summary>Platform user not onboarded/verified: user/verification say so and banking calls would 404.</summary>
+        public bool Inactive;
+        public int? AccountsStatus;
+        public int? BudgetsStatus;
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> AccountRequests = new();
         public readonly System.Collections.Concurrent.ConcurrentQueue<string> BudgetRequests = new();
         public TaskCompletionSource? Started;
@@ -770,6 +888,10 @@ public sealed class AdminCustomerSyncTests
             if (request.Path == "/api/v2/banking/accounts") AccountRequests.Enqueue(request.Path);
             if (MissingAccounts && request.Path == "/api/v2/banking/accounts")
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No accounts", 404, MissingAccountsDetail));
+            if (request.Path == "/api/v2/banking/accounts" && AccountsStatus is { } accountsStatus)
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.accounts", "Accounts", accountsStatus));
+            if (request.Path.EndsWith("/budgets") && BudgetsStatus is { } budgetsStatus)
+                return ApplicationResult<TResponse>.Failure(new ApplicationError("test.budgets", "Budgets", budgetsStatus));
             if (MissingBudgets && request.Path.EndsWith("/budgets"))
                 return ApplicationResult<TResponse>.Failure(new ApplicationError("test.missing", "No budgets", 404, MissingBudgetsDetail));
             if (FailureStatus is { } status)
@@ -778,6 +900,9 @@ public sealed class AdminCustomerSyncTests
             {
                 var path when BudgetsBody is not null && path.EndsWith("/budgets") => BudgetsBody,
                 "/api/v2/users" => """{"users":[],"totalPages":1}""",
+                var path when path.StartsWith("/api/v2/users/") && path.Count(c => c == '/') == 4 =>
+                    Inactive ? """{"status":"pending","kycStatus":"not_started"}"""
+                             : """{"status":"active","kycStatus":"approved"}""",
                 "/api/v2/banking/accounts" => """[{"id":"account-1","status":"active","balance":100,"currency":"EUR"}]""",
                 "/api/v2/cards" => """[{"id":"card-1","status":"active"}]""",
                 "/api/v2/transactions" => """[{"id":"tx-1","status":"completed","amount":5,"currency":"EUR","createdAt":"2029-12-31T00:00:00Z"}]""",
